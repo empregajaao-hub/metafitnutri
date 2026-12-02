@@ -63,6 +63,13 @@
     "sourceSha256": "c4d7377601d280377d4ab23fe58f10105a9b6c805f4a7bd49d27dfa07c339f27"
   },
   {
+    "id": "ponte-gluteos",
+    "video": "/animations/exercises/ponte-gluteos.mp4",
+    "poster": "/animations/exercises/ponte-gluteos.webp",
+    "bytes": 125371,
+    "sourceSha256": "58ab7526002b267396518ac89c6974edd05fb47b34bdc23d1a290c3f3e131ccf"
+  },
+  {
     "id": "supino-reto",
     "video": "/animations/exercises/supino-reto.mp4",
     "poster": "/animations/exercises/supino-reto.webp",

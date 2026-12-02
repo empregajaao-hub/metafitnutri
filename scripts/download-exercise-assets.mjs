@@ -18,6 +18,7 @@ const assets = [
   { id: "elevacao-pelvica", source: "Exercicios/Calistenia/Elevação Pélvica Declinado.gif", thumbnail: "thumbnails/Elevação Pélvica Declinado.png" },
   { id: "superman", source: "Exercicios/Eretor Lombar/Superman.gif", thumbnail: "thumbnails/Superman.png" },
   { id: "abdominal", source: "Exercicios/Mobilidade/Contração abdominal.gif", thumbnail: "thumbnails/Contração abdominal.png" },
+  { id: "ponte-gluteos", source: "Exercicios/Funcional e HIT/Ponte de Glúteos.gif", thumbnail: "thumbnails/Ponte de Glúteos.png" },
   // Ginásio
   { id: "supino-reto", source: "Exercicios/Peitoral/Supino Reto.gif", thumbnail: "thumbnails/Supino Reto.png" },
   { id: "agachamento-barra", source: "Exercicios/Pernas/Agachamento Barra.gif", thumbnail: "thumbnails/Agachamento Barra.png" },

@@ -16,6 +16,7 @@ import {
   Heart,
   Brain,
 } from "lucide-react";
+import PremiumExerciseVideo from "./PremiumExerciseVideo";
 
 interface KgelTrainerProps {
   gender: "masculino" | "feminino";
@@ -104,6 +105,17 @@ const KgelTrainer: React.FC<KgelTrainerProps> = ({ gender, onClose }) => {
   }, [isPlaying, currentPhaseIndex, trainingPhases, sessionsCompleted]);
 
   const currentPhase = trainingPhases[currentPhaseIndex];
+  const visual = currentPhase.phase === "contraction"
+    ? {
+        src: "/animations/exercises/ponte-gluteos.mp4",
+        poster: "/animations/exercises/ponte-gluteos.webp",
+        label: "Ponte de glúteos",
+      }
+    : {
+        src: "/animations/exercises/abdominal.mp4",
+        poster: "/animations/exercises/abdominal.webp",
+        label: "Respiração e relaxamento",
+      };
   const progress = ((sessionsCompleted * totalCycleDuration + (totalCycleDuration - timeRemaining)) / totalSessionDuration) * 100;
 
   const getPhaseColor = () => {
@@ -192,6 +204,20 @@ const KgelTrainer: React.FC<KgelTrainerProps> = ({ gender, onClose }) => {
                 <span>Série {sessionsCompleted + 1} de 10</span>
                 <span>{Math.floor(totalTime / 60)}m {totalTime % 60}s total</span>
               </div>
+            </div>
+
+            {/* Demonstração animada da posição */}
+            <div className="space-y-2">
+              <PremiumExerciseVideo
+                src={visual.src}
+                poster={visual.poster}
+                label={visual.label}
+                paused={!isPlaying}
+                compact
+              />
+              <p className="text-center text-[11px] text-muted-foreground">
+                Ilustração da posição de apoio — a contração do pavimento pélvico é interna.
+              </p>
             </div>
 
             {/* Current Phase Card */}

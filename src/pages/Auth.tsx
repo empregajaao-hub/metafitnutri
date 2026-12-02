@@ -11,6 +11,7 @@ import { loginSchema } from "@/lib/validations";
 import { z } from "zod";
 import logo from "@/assets/logo.png";
 import GoalCelebration from "@/components/GoalCelebration";
+import { SupabaseSocialButtons } from "@/components/auth/SupabaseSocialButtons";
 
 const Auth = () => {
   const [searchParams] = useSearchParams();
@@ -392,6 +393,8 @@ const Auth = () => {
               )}
             </Button>
           </form>
+
+          <SupabaseSocialButtons />
 
           {/* Toggle */}
           <div className="text-center">
