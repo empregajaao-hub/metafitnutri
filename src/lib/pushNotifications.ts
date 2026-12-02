@@ -52,12 +52,33 @@ export async function enableWebPush(): Promise<{ enabled: boolean; reason?: stri
   const applicationServerKey = urlBase64ToUint8Array(String(keyData.publicKey));
 
   const existing = await reg.pushManager.getSubscription();
-  const subscription =
-    existing ||
-    (await reg.pushManager.subscribe({
+
+  // If the server rotated its VAPID key, the old subscription can no longer be
+  // authenticated — drop it and subscribe again with the current key.
+  let subscription = existing;
+  if (existing) {
+    const currentKey = existing.options?.applicationServerKey;
+    const currentBytes = currentKey ? new Uint8Array(currentKey) : null;
+    const matches =
+      currentBytes &&
+      currentBytes.length === applicationServerKey.length &&
+      currentBytes.every((b, i) => b === applicationServerKey[i]);
+
+    if (!matches) {
+      await supabase.functions.invoke("push-unsubscribe", {
+        body: { endpoint: existing.endpoint },
+      });
+      await existing.unsubscribe();
+      subscription = null;
+    }
+  }
+
+  if (!subscription) {
+    subscription = await reg.pushManager.subscribe({
       userVisibleOnly: true,
       applicationServerKey,
-    }));
+    });
+  }
 
   // Save subscription server-side
   const { error: saveError } = await supabase.functions.invoke("push-subscribe", {

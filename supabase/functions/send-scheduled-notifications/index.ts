@@ -301,7 +301,9 @@ async function sendWebPushNotification(
       await webpush.sendNotification(subscription as any, payload);
     } catch (e) {
       const statusCode = (e as any)?.statusCode;
-      if (statusCode === 404 || statusCode === 410) {
+      // 404/410: subscription gone. 401/403: signed with a VAPID key the
+      // push service doesn't recognise for this subscription (stale key).
+      if (statusCode === 404 || statusCode === 410 || statusCode === 401 || statusCode === 403) {
         await supabase.from("push_subscriptions").delete().eq("endpoint", s.endpoint);
       }
       console.log("Falha ao enviar web push:", e);

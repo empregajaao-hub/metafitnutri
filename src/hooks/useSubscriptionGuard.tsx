@@ -17,6 +17,8 @@ export const useSubscriptionGuard = () => {
       }
       setIsLoggedIn(true);
 
+      const now = new Date();
+
       const { data: sub } = await supabase
         .from("user_subscriptions")
         .select("*")
@@ -24,15 +26,35 @@ export const useSubscriptionGuard = () => {
         .maybeSingle();
 
       if (!sub) {
-        // Se não houver subscrição, consideramos expirado (deveria ter sido criada no onboarding)
-        setIsExpired(true);
+        // Contas antigas (anteriores ao trigger handle_new_user) podem não ter
+        // linha de subscrição. Criar agora o trial gratuito em vez de bloquear
+        // o utilizador num redirect infinito para /subscription.
+        const { data: created, error: createError } = await supabase
+          .from("user_subscriptions")
+          .insert({
+            user_id: user.id,
+            plan: "free",
+            is_active: true,
+            trial_start_date: now.toISOString(),
+          })
+          .select()
+          .maybeSingle();
+
+        if (createError || !created) {
+          // Sem permissão para inserir (ou corrido em paralelo): não bloquear.
+          console.error("Não foi possível criar subscrição inicial:", createError);
+          setIsExpired(false);
+          setIsLoading(false);
+          return;
+        }
+
+        setSubscription(created);
+        setIsExpired(false);
         setIsLoading(false);
         return;
       }
 
       setSubscription(sub);
-
-      const now = new Date();
       
       // Lógica de Trial (7 dias)
       const trialStart = new Date(sub.trial_start_date || sub.created_at || now.toISOString());

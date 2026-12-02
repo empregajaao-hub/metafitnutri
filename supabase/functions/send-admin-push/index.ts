@@ -118,7 +118,8 @@ serve(async (req) => {
         sent++;
       } catch (e: any) {
         const statusCode = e?.statusCode;
-        if (statusCode === 404 || statusCode === 410) {
+        // 401/403: stale VAPID key — this subscription can never be reached again.
+        if (statusCode === 404 || statusCode === 410 || statusCode === 401 || statusCode === 403) {
           await supabaseAdmin.from("push_subscriptions").delete().eq("endpoint", s.endpoint);
         }
         failed++;
