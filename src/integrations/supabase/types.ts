@@ -528,6 +528,7 @@ export type Database = {
       profiles: {
         Row: {
           Altura: number | null
+          anamnesis_data: Json | null
           avatar_url: string | null
           created_at: string | null
           gender: string | null
@@ -537,11 +538,13 @@ export type Database = {
           "Nome Completo": string | null
           Objetivo: Database["public"]["Enums"]["goal_type"] | null
           peso: number | null
+          peso_meta: number | null
           phone: string | null
           updated_at: string | null
         }
         Insert: {
           Altura?: number | null
+          anamnesis_data?: Json | null
           avatar_url?: string | null
           created_at?: string | null
           gender?: string | null
@@ -551,11 +554,13 @@ export type Database = {
           "Nome Completo"?: string | null
           Objetivo?: Database["public"]["Enums"]["goal_type"] | null
           peso?: number | null
+          peso_meta?: number | null
           phone?: string | null
           updated_at?: string | null
         }
         Update: {
           Altura?: number | null
+          anamnesis_data?: Json | null
           avatar_url?: string | null
           created_at?: string | null
           gender?: string | null
@@ -565,6 +570,7 @@ export type Database = {
           "Nome Completo"?: string | null
           Objetivo?: Database["public"]["Enums"]["goal_type"] | null
           peso?: number | null
+          peso_meta?: number | null
           phone?: string | null
           updated_at?: string | null
         }

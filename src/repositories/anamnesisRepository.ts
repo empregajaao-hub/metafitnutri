@@ -10,12 +10,21 @@ export interface AnamnesisData {
   goal: "lose" | "maintain" | "gain" | null;
   targetWeight: number;
   activityLevel: string;
+  trainingExperience: string;
+  equipment: string;
+  trainingDays: number;
+  sessionMinutes: number;
   healthConditions: string[];
   otherCondition: string;
+  injuries: string[];
+  otherInjury: string;
   dietRestrictions: string[];
   otherDiet: string;
+  dislikedFoods: string;
   sleepHours: string;
   stressLevel: string;
+  mealsPerDay: number;
+  waterIntake: string;
   referralSource: string;
   referralDetail: string;
 }
@@ -36,21 +45,9 @@ export const completeAnamnesis = async (data: AnamnesisData) => {
 
   if (firebaseUser) {
     await setDoc(doc(firestore, "profiles", firebaseUser.uid), {
-      gender: data.gender,
-      age: data.age,
-      weight: data.weight,
-      height: data.height,
+      ...data,
       goal: data.goal || "maintain",
-      targetWeight: data.targetWeight,
       activityLevel: data.activityLevel || "moderate",
-      healthConditions: data.healthConditions,
-      otherCondition: data.otherCondition.trim(),
-      dietRestrictions: data.dietRestrictions,
-      otherDiet: data.otherDiet.trim(),
-      sleepHours: data.sleepHours,
-      stressLevel: data.stressLevel,
-      referralSource: data.referralSource,
-      referralDetail: data.referralDetail.trim(),
       anamnesisCompletedAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     }, { merge: true });
@@ -58,15 +55,27 @@ export const completeAnamnesis = async (data: AnamnesisData) => {
   }
 
   if (supabaseUser) {
-    const { error } = await supabase.from("profiles").update({
+    // Campos básicos continuam a alimentar as páginas existentes.
+    const { error: profileError } = await supabase.from("profiles").update({
       Idade: data.age,
       peso: data.weight,
       Altura: data.height,
       Objetivo: data.goal || "maintain",
       "Nivel de Atividade": data.activityLevel || "moderate",
       gender: data.gender,
+      peso_meta: data.targetWeight,
     }).eq("id", supabaseUser.id);
-    if (error) throw error;
+    if (profileError) throw profileError;
+
+    // Resposta completa preservada para os geradores de planos.
+    const { error: anamnesisError } = await supabase.from("profiles").update({
+      anamnesis_data: {
+        ...data,
+        completedAt: new Date().toISOString(),
+      },
+      updated_at: new Date().toISOString(),
+    }).eq("id", supabaseUser.id);
+    if (anamnesisError) throw anamnesisError;
   }
 
   return firebaseUser ? "firebase" : "supabase";
