@@ -288,22 +288,7 @@ const Subscription = () => {
       const plan = getSelectedPlan();
       if (!plan) throw new Error("Plano não encontrado");
 
-      // 1. Criar registo de pagamento na tabela Pagamentos
-      const { data: createdPayment, error: paymentError } = await supabase
-        .from("Pagamentos")
-        .insert({
-          user_id: user.id,
-          plano: selectedPlan as "essential" | "evolution" | "personal_trainer",
-          Valor: getTotalPrice(),
-          estado: "pending",
-          "Forma de Pag": "MCX",
-        })
-        .select("id")
-        .single();
-
-      if (paymentError) throw paymentError;
-
-      // 2. Chamar a Edge Function para criar a transação no ProxyPay
+      // A Edge Function cria o pagamento pendente com preço e plano validados no servidor.
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.access_token) throw new Error("Sessão inválida");
 
@@ -312,7 +297,6 @@ const Subscription = () => {
         {
           body: {
             mobile: phoneNumber,
-            amount: getTotalPrice(),
             planId: selectedPlan,
             months: months,
           },

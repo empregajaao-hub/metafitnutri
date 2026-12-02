@@ -69,20 +69,20 @@ self.addEventListener('notificationclick', (event) => {
 
   if (event.action === 'dismiss') return;
 
-  const url = (event.notification && event.notification.data && event.notification.data.url) || '/';
+  const relativeUrl = (event.notification && event.notification.data && event.notification.data.url) || '/';
+  const parsedUrl = new URL(relativeUrl, self.location.origin);
+  const url = parsedUrl.origin === self.location.origin ? parsedUrl.href : self.location.origin + '/';
 
   event.waitUntil(
     (async () => {
       const allClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-      
-      // Tenta focar em uma aba já aberta
+
       for (const client of allClients) {
         if (client.url === url && 'focus' in (client as WindowClient)) {
           return (client as WindowClient).focus();
         }
       }
-      
-      // Se não houver aba aberta, abre uma nova
+
       if (self.clients.openWindow) {
         return self.clients.openWindow(url);
       }
@@ -90,19 +90,5 @@ self.addEventListener('notificationclick', (event) => {
   );
 });
 
-self.addEventListener('fetch', (event) => {
-  // Padrão: fetch normal com melhor tratamento de erros.
-  event.respondWith(
-    fetch(event.request).catch((error) => {
-      console.error('Fetch failed:', event.request.url, error);
-      // Retorna uma resposta de erro genérica em vez de falhar silenciosamente
-      return new Response('Network request failed', {
-        status: 503,
-        statusText: 'Service Unavailable',
-        headers: new Headers({
-          'Content-Type': 'text/plain'
-        })
-      });
-    })
-  );
-});
+// Network requests and sensitive Supabase responses are intentionally not cached.
+// Workbox handles the precached application shell and static assets.

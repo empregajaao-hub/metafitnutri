@@ -11,6 +11,8 @@ import GamificationBadges from './GamificationBadges';
 import WorkoutTracker from './WorkoutTracker';
 import { supabase } from '@/integrations/supabase/client';
 import { useNavigate } from 'react-router-dom';
+import { buildSession, GOAL_LABELS } from '@/data/workoutPrograms';
+import type { Goal } from '@/data/workoutLibrary';
 
 interface PremiumWorkoutPageProps {
   onStartWorkout: (type: 'home' | 'gym' | 'kegel') => void;
@@ -19,7 +21,7 @@ interface PremiumWorkoutPageProps {
 
 const PremiumWorkoutPage: React.FC<PremiumWorkoutPageProps> = ({ onStartWorkout, onClose }) => {
   const navigate = useNavigate();
-  const [objective, setObjective] = useState<'lose' | 'maintain' | 'gain' | null>(null);
+  const [objective, setObjective] = useState<Goal | null>(null);
   const [dayOfWeek, setDayOfWeek] = useState(0);
   const [streakDays, setStreakDays] = useState(0);
   const [totalWorkouts, setTotalWorkouts] = useState(0);
@@ -46,7 +48,8 @@ const PremiumWorkoutPage: React.FC<PremiumWorkoutPageProps> = ({ onStartWorkout,
         .eq('id', user.id)
         .single();
       
-      setObjective((profile?.Objetivo as any) || null);
+      const raw = profile?.Objetivo as Goal | undefined;
+      setObjective(raw === 'lose' || raw === 'maintain' || raw === 'gain' ? raw : null);
 
       // Fetch workout stats
       const { data: history } = await supabase
@@ -135,6 +138,54 @@ const PremiumWorkoutPage: React.FC<PremiumWorkoutPageProps> = ({ onStartWorkout,
             caloriesGoal={objective === 'lose' ? 600 : 500}
           />
         </motion.div>
+
+        {/* Plano do dia — gerado a partir do objetivo, com vídeo garantido */}
+        {objective && (
+          <motion.section
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.15 }}
+            className="mb-10 overflow-hidden rounded-3xl border border-amber-400/20 bg-gradient-to-br from-[#171a23] to-[#0e1016] p-5 shadow-xl"
+          >
+            <div className="mb-4 flex items-start justify-between gap-3">
+              <div>
+                <p className="text-[9px] font-black uppercase tracking-[0.3em] text-amber-400">
+                  Plano de hoje · {GOAL_LABELS[objective]}
+                </p>
+                <h2 className="mt-1 text-lg font-black text-white">
+                  {buildSession(objective, 'home', dayOfWeek).title}
+                </h2>
+                <p className="text-xs text-white/45">
+                  {buildSession(objective, 'home', dayOfWeek).focus}
+                </p>
+              </div>
+              <Badge className="shrink-0 border-amber-400/30 bg-amber-400/10 text-amber-300">
+                {buildSession(objective, 'home', dayOfWeek).estimatedMinutes} min
+              </Badge>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+              {buildSession(objective, 'home', dayOfWeek).exercises.map((exercise) => (
+                <div key={exercise.id} className="rounded-2xl border border-white/10 bg-white/[0.03] p-2 text-center">
+                  <div className="mx-auto mb-2 h-14 w-full overflow-hidden rounded-xl bg-black">
+                    <img src={exercise.poster} alt={exercise.name} className="h-full w-full object-contain" loading="lazy" />
+                  </div>
+                  <p className="line-clamp-2 text-[10px] font-bold leading-tight text-white/80">{exercise.name}</p>
+                  <p className="mt-1 text-[9px] text-amber-300/70">{exercise.sets}× · {exercise.reps}</p>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-5 flex flex-col gap-2 sm:flex-row">
+              <Button onClick={() => onStartWorkout('home')} className="h-11 flex-1 rounded-xl bg-amber-400 font-black text-black hover:bg-amber-300">
+                Iniciar em casa
+              </Button>
+              <Button variant="outline" onClick={() => onStartWorkout('gym')} className="h-11 flex-1 rounded-xl border-white/15 bg-white/5 font-bold text-white hover:bg-white/10">
+                Iniciar no ginásio
+              </Button>
+            </div>
+          </motion.section>
+        )}
 
         {/* Main Interactive Tabs */}
         <Tabs defaultValue="checklist" className="w-full">
@@ -236,7 +287,7 @@ const PremiumWorkoutPage: React.FC<PremiumWorkoutPageProps> = ({ onStartWorkout,
                     </div>
                     <div className="flex items-center gap-1.5">
                       <Flame className="w-3.5 h-3.5 text-muted-foreground" />
-                      <span className="text-xs font-medium text-muted-foreground">~450 kcal</span>
+                      <span className="text-xs font-medium text-muted-foreground">Adaptado ao objetivo</span>
                     </div>
                   </div>
                   <Button className="w-full rounded-xl h-11 font-bold bg-blue-600 hover:bg-blue-700 shadow-lg shadow-blue-600/20 transition-all">
@@ -272,7 +323,7 @@ const PremiumWorkoutPage: React.FC<PremiumWorkoutPageProps> = ({ onStartWorkout,
                     </div>
                     <div className="flex items-center gap-1.5">
                       <Flame className="w-3.5 h-3.5 text-muted-foreground" />
-                      <span className="text-xs font-medium text-muted-foreground">~600 kcal</span>
+                      <span className="text-xs font-medium text-muted-foreground">Carga progressiva</span>
                     </div>
                   </div>
                   <Button className="w-full rounded-xl h-11 font-bold bg-purple-600 hover:bg-purple-700 shadow-lg shadow-purple-600/20 transition-all">

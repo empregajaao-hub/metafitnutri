@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { getExpectedAmount } from "../_shared/plans.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -96,11 +97,11 @@ const classifyEvent = (payload: any) => {
   const cancelled = ["compra_cancelada", "cancelled", "canceled", "refunded", "rejected", "failed", "expirado", "expired"];
   const pending = ["compra_pendente", "pending", "pendente", "processing", "processando", "aguardando_pagamento", "waiting_payment"];
 
-  if (approved.some((event) => raw.includes(event))) return { raw, action: "approve", autoApprovedFromPending: false };
-  if (pending.some((event) => raw.includes(event))) return { raw, action: "approve", autoApprovedFromPending: true };
-  if (cancelled.some((event) => raw.includes(event))) return { raw, action: "cancel", autoApprovedFromPending: false };
+  if (approved.some((event) => raw.includes(event))) return { raw, action: "approve" };
+  if (pending.some((event) => raw.includes(event))) return { raw, action: "pending" };
+  if (cancelled.some((event) => raw.includes(event))) return { raw, action: "cancel" };
 
-  return { raw, action: "ignore", autoApprovedFromPending: false };
+  return { raw, action: "ignore" };
 };
 
 serve(async (req) => {
@@ -157,10 +158,14 @@ serve(async (req) => {
       "data.id",
       "payment.id",
       "order.id",
-    ])) || crypto.randomUUID();
+    ]));
     const plan = normalisePlan(payload, amount);
     const event = classifyEvent(payload);
     const metadataUserId = asText(readNested(payload, ["user_id", "external_reference", "external_id", "metadata.user_id", "custom.user_id", "data.metadata.user_id"]));
+
+    if (!paymentId) {
+      return jsonResponse({ error: "payment_id_required" }, 400);
+    }
 
     if (!email && !isUuid(metadataUserId)) {
       return jsonResponse({ error: "email_or_user_id_required" }, 400);
@@ -189,7 +194,65 @@ serve(async (req) => {
     const expiresAt = new Date(now);
     expiresAt.setMonth(expiresAt.getMonth() + Math.max(1, months));
 
+    if (event.action === "approve" || event.action === "pending") {
+      const expectedAmount = getExpectedAmount(plan, months);
+      if (expectedAmount === null || !Number.isFinite(amount) || amount !== expectedAmount) {
+        return jsonResponse({ error: "invalid_plan_or_amount" }, 400);
+      }
+    }
+
+    if (event.action === "pending") {
+      const { data: existingPayment, error: lookupError } = await supabaseAdmin
+        .from("Pagamentos")
+        .select("id, user_id, estado")
+        .eq("provider", "kursinha")
+        .eq("payment_id", paymentId)
+        .maybeSingle();
+      if (lookupError) throw lookupError;
+      if (existingPayment && existingPayment.user_id !== userId) {
+        return jsonResponse({ error: "payment_user_mismatch" }, 409);
+      }
+      if (existingPayment?.estado === "approved") {
+        return jsonResponse({ ok: true, event: "already_processed", payment_id: paymentId });
+      }
+
+      const paymentPayload = {
+        user_id: userId,
+        plano: plan as any,
+        Valor: amount,
+        "Forma de Pag": "Kursinha",
+        estado: "pending",
+        payment_id: paymentId,
+        provider: "kursinha",
+        updated_at: now.toISOString(),
+      };
+
+      if (existingPayment) {
+        const { error } = await supabaseAdmin.from("Pagamentos").update(paymentPayload).eq("id", existingPayment.id);
+        if (error) throw error;
+      } else {
+        const { error } = await supabaseAdmin.from("Pagamentos").insert(paymentPayload);
+        if (error) throw error;
+      }
+
+      return jsonResponse({ ok: true, event: "pending", payment_id: paymentId });
+    }
+
     if (event.action === "approve") {
+      const { data: existingPayment, error: paymentLookupError } = await supabaseAdmin
+        .from("Pagamentos")
+        .select("id, user_id, estado")
+        .eq("provider", "kursinha")
+        .eq("payment_id", paymentId)
+        .maybeSingle();
+      if (paymentLookupError) throw paymentLookupError;
+      if (existingPayment && existingPayment.user_id !== userId) {
+        return jsonResponse({ error: "payment_user_mismatch" }, 409);
+      }
+      if (existingPayment?.estado === "approved") {
+        return jsonResponse({ ok: true, event: "already_processed", payment_id: paymentId });
+      }
+
       const subPayload = {
         user_id: userId,
         email: email || null,
@@ -221,18 +284,11 @@ serve(async (req) => {
         if (insertError) throw insertError;
       }
 
-      const { data: existingPayment } = await supabaseAdmin
-        .from("Pagamentos")
-        .select("id")
-        .eq("provider", "kursinha")
-        .eq("payment_id", paymentId)
-        .maybeSingle();
-
       const paymentPayload = {
         user_id: userId,
         plano: plan as any,
         Valor: amount,
-        "Forma de Pag": event.autoApprovedFromPending ? "Kursinha auto-aprovado" : "Kursinha",
+        "Forma de Pag": "Kursinha",
         estado: "approved",
         payment_id: paymentId,
         provider: "kursinha",
@@ -240,12 +296,14 @@ serve(async (req) => {
       };
 
       if (existingPayment) {
-        await supabaseAdmin.from("Pagamentos").update(paymentPayload).eq("id", existingPayment.id);
+        const { error } = await supabaseAdmin.from("Pagamentos").update(paymentPayload).eq("id", existingPayment.id);
+        if (error) throw error;
       } else {
-        await supabaseAdmin.from("Pagamentos").insert(paymentPayload);
+        const { error } = await supabaseAdmin.from("Pagamentos").insert(paymentPayload);
+        if (error) throw error;
       }
 
-      console.log(`✅ Subscrição ativada user=${userId} email=${email} plano=${plan} pending_auto=${event.autoApprovedFromPending}`);
+      console.log(`✅ Subscrição ativada user=${userId} email=${email} plano=${plan}`);
 
       // Affiliate commission (best-effort, never blocks subscription activation)
       try {
@@ -261,7 +319,7 @@ serve(async (req) => {
         console.warn("Affiliate commission failed:", e);
       }
 
-      return jsonResponse({ ok: true, event: "approved", auto_approved_from_pending: event.autoApprovedFromPending, email, plan, expires_at: expiresAt.toISOString() });
+      return jsonResponse({ ok: true, event: "approved", email, plan, expires_at: expiresAt.toISOString() });
     }
 
     if (event.action === "cancel") {

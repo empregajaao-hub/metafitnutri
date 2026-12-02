@@ -1,0 +1,92 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return signedIn() && request.auth.token.admin == true;
+    }
+
+    // Deny by default. Rules are expanded module by module before deployment.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    match /profiles/{uid} {
+      allow read: if isOwner(uid) || isAdmin();
+      allow create: if isOwner(uid);
+      allow update: if isOwner(uid) || isAdmin();
+      allow delete: if false;
+    }
+
+    match /anamnesisDrafts/{uid} {
+      allow read, create, update, delete: if isOwner(uid);
+    }
+
+    match /subscriptions/{uid} {
+      allow read: if isOwner(uid) || isAdmin();
+      // Plans are financial entitlements: only trusted Cloud Functions may write.
+      allow write: if false;
+    }
+
+    match /meals/{mealId} {
+      allow read, delete: if isOwner(resource.data.userId) || isAdmin();
+      allow create: if signedIn() && request.resource.data.userId == request.auth.uid;
+      allow update: if false;
+    }
+
+    match /socialPosts/{postId} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.authorId == request.auth.uid
+        && request.resource.data.content is string
+        && request.resource.data.content.size() <= 5000;
+      allow delete: if isOwner(resource.data.authorId) || isAdmin();
+      allow update: if false;
+    }
+
+    match /socialPosts/{postId}/comments/{commentId} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.authorId == request.auth.uid
+        && request.resource.data.content is string
+        && request.resource.data.content.size() <= 2000;
+      allow delete: if isOwner(resource.data.authorId) || isAdmin();
+      allow update: if false;
+    }
+
+    match /socialPosts/{postId}/likes/{uid} {
+      allow read: if signedIn();
+      allow create, delete: if isOwner(uid);
+      allow update: if false;
+    }
+
+    match /deviceTokens/{tokenId} {
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid;
+      allow read, update, delete: if signedIn() && resource.data.uid == request.auth.uid;
+    }
+
+    match /notificationPreferences/{uid} {
+      allow read, create, update: if isOwner(uid);
+      allow delete: if false;
+    }
+
+    match /notifications/{notificationId} {
+      allow read: if signedIn() && (
+        resource.data.audience == 'all'
+        || resource.data.audience == 'user:' + request.auth.uid
+        || resource.data.audience == get(/databases/$(database)/documents/subscriptions/$(request.auth.uid)).data.plan
+        || (resource.data.audience == 'premium'
+          && get(/databases/$(database)/documents/subscriptions/$(request.auth.uid)).data.plan != 'free')
+        || isAdmin()
+      );
+      allow write: if false;
+    }
+  }
+}

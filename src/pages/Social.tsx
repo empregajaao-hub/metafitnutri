@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { supabase } from "@/integrations/supabase/client";
@@ -53,6 +53,9 @@ const Social = () => {
   const [newMediaPreview, setNewMediaPreview] = useState<string | null>(null);
   const [mediaType, setMediaType] = useState<"image" | "video">("image");
   const [postType, setPostType] = useState("general");
+  const [feedFilter, setFeedFilter] = useState<"all" | "meal" | "workout" | "general">("all");
+  const [pendingLikes, setPendingLikes] = useState<Set<string>>(new Set());
+  const [submittingComment, setSubmittingComment] = useState(false);
   const [posting, setPosting] = useState(false);
   const [showCompose, setShowCompose] = useState(false);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
@@ -70,8 +73,36 @@ const Social = () => {
   const [hasMore, setHasMore] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const POSTS_PER_PAGE = 20;
+  const visiblePosts = useMemo(
+    () => feedFilter === "all" ? posts : posts.filter((post) => post.post_type === feedFilter),
+    [posts, feedFilter],
+  );
 
   useEffect(() => { loadPosts(0, true); }, []);
+
+  useEffect(() => {
+    return () => {
+      if (newMediaPreview) URL.revokeObjectURL(newMediaPreview);
+    };
+  }, [newMediaPreview]);
+
+  useEffect(() => {
+    let refreshTimer: number | undefined;
+    const refresh = () => {
+      window.clearTimeout(refreshTimer);
+      refreshTimer = window.setTimeout(() => loadPosts(0, true), 1500);
+    };
+    const channel = supabase.channel("metafit-social-live")
+      .on("postgres_changes", { event: "*", schema: "public", table: "social_posts" }, refresh)
+      .on("postgres_changes", { event: "*", schema: "public", table: "social_likes" }, refresh)
+      .on("postgres_changes", { event: "*", schema: "public", table: "social_comments" }, refresh)
+      .subscribe();
+
+    return () => {
+      window.clearTimeout(refreshTimer);
+      supabase.removeChannel(channel);
+    };
+  }, []);
 
   const loadPosts = async (pageNum = 0, reset = false) => {
     try {
@@ -143,7 +174,28 @@ const Social = () => {
 
   const handleMediaSelect = (e: React.ChangeEvent<HTMLInputElement>, type: "image" | "video") => {
     const file = e.target.files?.[0];
-    if (file) { setNewMedia(file); setMediaType(type); setNewMediaPreview(URL.createObjectURL(file)); }
+    if (!file) return;
+
+    const allowedTypes = type === "image"
+      ? ["image/jpeg", "image/png", "image/webp"]
+      : ["video/mp4", "video/webm", "video/quicktime"];
+    const maxBytes = type === "image" ? 5 * 1024 * 1024 : 20 * 1024 * 1024;
+
+    if (!allowedTypes.includes(file.type) || file.size > maxBytes) {
+      toast({
+        title: "Ficheiro inválido",
+        description: type === "image"
+          ? "Usa JPG, PNG ou WebP até 5 MB."
+          : "Usa MP4, WebM ou MOV até 20 MB.",
+        variant: "destructive",
+      });
+      e.target.value = "";
+      return;
+    }
+
+    setNewMedia(file);
+    setMediaType(type);
+    setNewMediaPreview(URL.createObjectURL(file));
   };
 
   const insertEmoji = (emoji: string) => {
@@ -159,6 +211,10 @@ const Social = () => {
 
   const handlePost = async () => {
     if (!newContent.trim() && !newMedia) return;
+    if (newContent.trim().length > 5000) {
+      toast({ title: "Texto demasiado longo", description: "Máximo de 5.000 caracteres.", variant: "destructive" });
+      return;
+    }
     setPosting(true);
     try {
       const { data: { user } } = await supabase.auth.getUser();
@@ -184,40 +240,91 @@ const Social = () => {
   };
 
   const handleLike = async (postId: string, liked: boolean) => {
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return;
-    if (!liked) { setLikeAnimating(postId); setTimeout(() => setLikeAnimating(null), 600); }
-    setPosts(prev => prev.map(p =>
-      p.id === postId ? { ...p, liked_by_me: !liked, likes_count: liked ? p.likes_count - 1 : p.likes_count + 1 } : p
-    ));
-    if (liked) {
-      await supabase.from("social_likes").delete().eq("post_id", postId).eq("user_id", user.id);
-    } else {
-      await supabase.from("social_likes").insert({ post_id: postId, user_id: user.id });
+    if (pendingLikes.has(postId)) return;
+    setPendingLikes((previous) => new Set(previous).add(postId));
+    let optimistic = false;
+
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) return;
+
+      if (!liked) {
+        setLikeAnimating(postId);
+        window.setTimeout(() => setLikeAnimating(null), 600);
+      }
+      optimistic = true;
+      setPosts((previous) => previous.map((post) =>
+        post.id === postId
+          ? { ...post, liked_by_me: !liked, likes_count: Math.max(0, post.likes_count + (liked ? -1 : 1)) }
+          : post,
+      ));
+
+      const { error } = liked
+        ? await supabase.from("social_likes").delete().eq("post_id", postId).eq("user_id", user.id)
+        : await supabase.from("social_likes").insert({ post_id: postId, user_id: user.id });
+      if (error) throw error;
+    } catch (error) {
+      if (optimistic) {
+        setPosts((previous) => previous.map((post) =>
+          post.id === postId
+            ? { ...post, liked_by_me: liked, likes_count: Math.max(0, post.likes_count + (liked ? 1 : -1)) }
+            : post,
+        ));
+      }
+      toast({
+        title: "Não foi possível atualizar a curtida",
+        description: error instanceof Error ? error.message : "Tenta novamente.",
+        variant: "destructive",
+      });
+    } finally {
+      setPendingLikes((previous) => { const next = new Set(previous); next.delete(postId); return next; });
     }
   };
 
   const handleComment = async (postId: string) => {
-    if (!commentText.trim()) return;
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return;
-    const { error } = await supabase.from("social_comments").insert({
-      post_id: postId, user_id: user.id, content: commentText.trim(),
-    });
-    if (error) { toast({ title: "Erro", description: error.message, variant: "destructive" }); return; }
-    setCommentText("");
-    setShowCommentEmoji(false);
-    loadPosts(0, true);
+    const content = commentText.trim();
+    if (!content || submittingComment) return;
+    if (content.length > 2000) {
+      toast({ title: "Comentário demasiado longo", description: "Máximo de 2.000 caracteres.", variant: "destructive" });
+      return;
+    }
+
+    setSubmittingComment(true);
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) return;
+      const { error } = await supabase.from("social_comments").insert({
+        post_id: postId, user_id: user.id, content,
+      });
+      if (error) throw error;
+      setCommentText("");
+      setShowCommentEmoji(false);
+      await loadPosts(0, true);
+    } catch (error) {
+      toast({ title: "Erro ao comentar", description: error instanceof Error ? error.message : "Tenta novamente.", variant: "destructive" });
+    } finally {
+      setSubmittingComment(false);
+    }
   };
 
   const handleDeleteComment = async (commentId: string) => {
-    await supabase.from("social_comments").delete().eq("id", commentId);
-    loadPosts(0, true);
+    const { error } = await supabase.from("social_comments").delete().eq("id", commentId);
+    if (error) {
+      toast({ title: "Erro", description: error.message, variant: "destructive" });
+      return;
+    }
+    await loadPosts(0, true);
   };
 
   const handleDelete = async (postId: string) => {
+    if (!window.confirm("Eliminar esta publicação e os seus comentários?")) return;
     const { error } = await supabase.from("social_posts").delete().eq("id", postId);
-    if (!error) { setPosts(prev => prev.filter(p => p.id !== postId)); toast({ title: "Eliminado!" }); }
+    if (error) {
+      toast({ title: "Erro", description: error.message, variant: "destructive" });
+      return;
+    }
+    setPosts(prev => prev.filter(p => p.id !== postId));
+    toast({ title: "Eliminado!" });
   };
 
   const handleShare = async (post: Post) => {
@@ -263,11 +370,13 @@ const Social = () => {
   return (
     <div className="min-h-screen pb-20 bg-background">
       {/* Header */}
-      <div className="sticky top-0 z-30 px-4 py-3 flex items-center justify-between border-b border-border backdrop-blur-xl bg-card/95">
+      <div className="native-top-nav sticky top-0 z-30 flex items-center justify-between border-b px-4 py-3">
         <h1 className="text-xl font-extrabold tracking-tight text-foreground">
           Comunidade
         </h1>
         <motion.button
+          type="button"
+          aria-label={showCompose ? "Fechar publicação" : "Criar publicação"}
           whileTap={{ scale: 0.9 }}
           onClick={() => setShowCompose(!showCompose)}
           className="w-9 h-9 rounded-full flex items-center justify-center bg-primary"
@@ -276,22 +385,24 @@ const Social = () => {
         </motion.button>
       </div>
 
-      {/* Category filter */}
-      <div className="flex gap-3 px-4 py-3 border-b border-border/50">
-        {POST_TYPES.map(t => {
+      {/* Feed filters */}
+      <div aria-label="Filtrar publicações" className="flex gap-3 overflow-x-auto border-b border-border/50 px-4 py-3">
+        {[{ id: "all", label: "Todas", icon: Sparkles, color: "hsl(205,100%,55%)" }, ...POST_TYPES].map(t => {
           const Icon = t.icon;
-          const active = postType === t.id;
+          const active = feedFilter === t.id;
           return (
             <motion.button
               key={t.id}
+              type="button"
+              aria-pressed={active}
               whileTap={{ scale: 0.95 }}
-              onClick={() => setPostType(t.id)}
-              className="flex flex-col items-center gap-1 shrink-0"
+              onClick={() => setFeedFilter(t.id as typeof feedFilter)}
+              className="native-pressable flex shrink-0 flex-col items-center gap-1 rounded-2xl p-1"
             >
-              <div className={`w-14 h-14 rounded-full flex items-center justify-center border-2 transition-all ${
+              <div className={`flex h-14 w-14 items-center justify-center rounded-full border-2 transition-all ${
                 active ? 'border-primary bg-primary/15' : 'border-border bg-muted/30'
               }`}>
-                <Icon className="w-5 h-5" style={{ color: active ? t.color : 'hsl(var(--muted-foreground))' }} />
+                <Icon className="h-5 w-5" style={{ color: active ? t.color : 'hsl(var(--muted-foreground))' }} />
               </div>
               <span className={`text-[10px] font-bold ${active ? 'text-foreground' : 'text-muted-foreground'}`}>
                 {t.label}
@@ -313,11 +424,27 @@ const Social = () => {
             >
               <div className="p-4">
                 <Textarea
+                  aria-label="Texto da publicação"
                   value={newContent}
                   onChange={e => setNewContent(e.target.value)}
+                  maxLength={5000}
                   placeholder="O que queres partilhar hoje? 💭"
-                  className="min-h-[80px] text-sm resize-none bg-muted/30 border-border text-foreground placeholder:text-muted-foreground"
+                  className="min-h-[80px] resize-none border-border bg-muted/30 text-sm text-foreground placeholder:text-muted-foreground"
                 />
+                <div className="mt-2 flex items-center justify-between gap-3">
+                  <label className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                    Tipo
+                    <select
+                      aria-label="Tipo de publicação"
+                      value={postType}
+                      onChange={(event) => setPostType(event.target.value)}
+                      className="native-input min-h-10 rounded-xl border-border bg-background px-3 text-xs text-foreground"
+                    >
+                      {POST_TYPES.map((type) => <option key={type.id} value={type.id}>{type.label}</option>)}
+                    </select>
+                  </label>
+                  <span className="text-[10px] text-muted-foreground">{newContent.length}/5000</span>
+                </div>
 
                 {/* Emoji picker for compose */}
                 <AnimatePresence>
@@ -390,19 +517,23 @@ const Social = () => {
         </AnimatePresence>
 
         {/* Feed */}
-        {posts.length === 0 ? (
+        {visiblePosts.length === 0 ? (
           <div className="text-center py-16">
             <div className="w-20 h-20 rounded-full mx-auto mb-4 flex items-center justify-center bg-primary/10">
               <Camera className="w-8 h-8 text-primary" />
             </div>
-            <p className="text-lg font-bold text-foreground mb-1">Sem publicações</p>
-            <p className="text-sm text-muted-foreground mb-4">Sê o primeiro a partilhar!</p>
+            <p className="text-lg font-bold text-foreground mb-1">
+              {posts.length === 0 ? "Sem publicações" : "Nada nesta categoria"}
+            </p>
+            <p className="text-sm text-muted-foreground mb-4">
+              {posts.length === 0 ? "Sê o primeiro a partilhar!" : "Experimenta outro filtro ou publica nesta categoria."}
+            </p>
             <Button onClick={() => setShowCompose(true)} className="rounded-full px-6 bg-primary text-primary-foreground">
               Criar publicação
             </Button>
           </div>
         ) : (
-          posts.map((post, i) => {
+          visiblePosts.map((post, i) => {
             const typeConfig = getTypeConfig(post.post_type);
             const TypeIcon = typeConfig.icon;
             const videoPost = isVideo(post.image_url);
@@ -415,7 +546,7 @@ const Social = () => {
                 initial={{ opacity: 0, y: 15 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: i * 0.04 }}
-                className="rounded-2xl overflow-hidden border border-border bg-card shadow-sm"
+                className="native-card overflow-hidden"
               >
                 {/* Post Header */}
                 <div className="flex items-center gap-3 px-4 py-3">
@@ -441,7 +572,7 @@ const Social = () => {
                     </div>
                   </div>
                   {post.user_id === currentUserId && (
-                    <button onClick={() => handleDelete(post.id)} className="p-2 rounded-full hover:bg-destructive/10 transition-colors">
+                    <button type="button" aria-label="Eliminar publicação" onClick={() => handleDelete(post.id)} className="p-2 rounded-full hover:bg-destructive/10 transition-colors">
                       <Trash2 className="w-4 h-4 text-destructive" />
                     </button>
                   )}

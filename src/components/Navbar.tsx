@@ -58,12 +58,14 @@ const Navbar = () => {
   const allLinks = [...navLinks, ...userLinks];
 
   return (
-    <nav className="bg-background/80 backdrop-blur-md border-b border-border/50 sticky top-0 z-50">
+    <nav aria-label="Navegação superior" className="native-top-nav sticky top-0 z-50 border-b">
       <div className="container mx-auto px-4">
         <div className="flex justify-between items-center h-14">
           <button
+            type="button"
+            aria-label="METAFIT — Início"
             onClick={() => navigate("/")}
-            className="flex items-center gap-2"
+            className="native-pressable flex items-center gap-2 rounded-xl px-1 py-1"
           >
             <div className="relative">
               <div className="absolute inset-0 bg-primary/20 rounded-full blur-md"></div>
@@ -73,6 +75,7 @@ const Navbar = () => {
                 className="h-9 w-9 object-cover rounded-full border border-primary/30 shadow-sm relative z-10" 
               />
             </div>
+            <span className="text-sm font-extrabold tracking-tight text-foreground">METAFIT</span>
           </button>
 
           {/* Desktop Navigation */}
@@ -104,7 +107,11 @@ const Navbar = () => {
 
           {/* Mobile Menu Button */}
           <button
-            className="md:hidden p-2"
+            type="button"
+            className="native-pressable rounded-xl p-2 md:hidden"
+            aria-label={isOpen ? "Fechar menu" : "Abrir menu"}
+            aria-expanded={isOpen}
+            aria-controls="mobile-navigation"
             onClick={() => setIsOpen(!isOpen)}
           >
             {isOpen ? (
@@ -117,7 +124,7 @@ const Navbar = () => {
 
         {/* Mobile Navigation */}
         {isOpen && (
-          <div className="md:hidden py-4 space-y-1 border-t border-border/50">
+          <div id="mobile-navigation" className="md:hidden py-4 space-y-1 border-t border-border/50">
             {allLinks.map((link) => (
               <button
                 key={link.path}

@@ -5,88 +5,96 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
+
+const jsonResponse = (body: Record<string, unknown>, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
 
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
+  if (req.method !== "POST") return jsonResponse({ error: "method_not_allowed" }, 405);
 
   try {
-    const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
-    const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-    const supabaseAdmin = createClient(supabaseUrl, supabaseServiceKey);
+    const proxypayToken = Deno.env.get("PROXYPAY_API_TOKEN");
+    if (!proxypayToken) return jsonResponse({ error: "proxypay_not_configured" }, 500);
 
-    // O ProxyPay envia um POST com o objeto da transação
-    const transaction = await req.json();
-    console.log("Recebido webhook do ProxyPay:", transaction);
-
-    const { id, status, custom_fields } = transaction;
-    const userId = custom_fields?.user_id;
-
-    if (!userId) {
-      console.error("Webhook recebido sem user_id nos custom_fields");
-      return new Response(JSON.stringify({ error: "user_id_missing" }), { status: 400 });
+    const notification = await req.json();
+    const transactionId = notification?.id;
+    if (typeof transactionId !== "string" || !transactionId) {
+      return jsonResponse({ error: "transaction_id_required" }, 400);
     }
 
-    // Mapeamento de estados do ProxyPay para o sistema interno
-    // Estados comuns: completed, expired, rejected
-    if (status === "completed") {
-      // 1. Atualizar o estado do pagamento na tabela Pagamentos
-      // Procuramos o pagamento pendente mais recente deste utilizador
-      const { data: payment, error: paymentError } = await supabaseAdmin
-        .from("Pagamentos")
-        .update({ estado: "approved" })
-        .eq("user_id", userId)
-        .eq("estado", "pending")
-        .order("created_at", { ascending: false })
-        .limit(1)
-        .select()
-        .single();
-
-      if (paymentError) {
-        console.error("Erro ao atualizar pagamento:", paymentError);
-      } else {
-        // 2. Ativar a subscrição do utilizador
-        const months = custom_fields?.months || 1;
-        const startDate = new Date();
-        const endDate = new Date();
-        endDate.setMonth(endDate.getMonth() + Number(months));
-
-        const { error: subError } = await supabaseAdmin
-          .from("user_subscriptions")
-          .update({
-            plan: payment.plano,
-            start_date: startDate.toISOString(),
-            end_date: endDate.toISOString(),
-            is_active: true,
-          })
-          .eq("user_id", userId);
-
-        if (subError) {
-          console.error("Erro ao ativar subscrição:", subError);
-        } else {
-          console.log(`Subscrição ativada com sucesso para o utilizador ${userId}`);
-        }
-      }
-    } else if (status === "expired" || status === "rejected") {
-      await supabaseAdmin
-        .from("Pagamentos")
-        .update({ estado: "rejected" })
-        .eq("user_id", userId)
-        .eq("estado", "pending")
-        .order("created_at", { ascending: false })
-        .limit(1);
-      
-      console.log(`Pagamento ${status} para o utilizador ${userId}`);
+    // Never trust the callback payload. Fetch the source of truth from ProxyPay.
+    const providerResponse = await fetch(
+      `https://api.proxypay.co.ao/opg/v1/transactions/${encodeURIComponent(transactionId)}`,
+      { headers: { "Authorization": `Bearer ${proxypayToken}` } },
+    );
+    if (!providerResponse.ok) {
+      console.error("Unable to verify ProxyPay transaction:", providerResponse.status);
+      return jsonResponse({ error: "transaction_verification_failed" }, 502);
     }
 
-    return new Response(JSON.stringify({ ok: true }), {
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
+    const transaction = await providerResponse.json();
+    const supabaseAdmin = createClient(
+      Deno.env.get("SUPABASE_URL")!,
+      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+    );
+
+    const { data: payment, error: paymentError } = await supabaseAdmin
+      .from("Pagamentos")
+      .select("id, user_id, plano, Valor, estado")
+      .eq("provider", "proxypay")
+      .eq("payment_id", transactionId)
+      .maybeSingle();
+
+    if (paymentError) throw paymentError;
+    if (!payment) return jsonResponse({ error: "payment_not_found" }, 404);
+    if (payment.estado === "approved") {
+      return jsonResponse({ ok: true, event: "already_processed" });
+    }
+    if (payment.estado !== "pending") {
+      return jsonResponse({ ok: true, ignored: true });
+    }
+
+    const customFields = transaction?.custom_fields;
+    const months = Number(customFields?.months);
+    if (
+      customFields?.user_id !== payment.user_id ||
+      customFields?.plan_id !== payment.plano ||
+      !Number.isInteger(months) || months < 1 || months > 12 ||
+      Number(transaction.amount) !== Number(payment.Valor)
+    ) {
+      console.error("ProxyPay transaction mismatch", { transactionId });
+      return jsonResponse({ error: "transaction_mismatch" }, 409);
+    }
+
+    if (transaction.status === "completed") {
+      const { error } = await supabaseAdmin.rpc("activate_proxypay_payment", {
+        _transaction_id: transactionId,
+        _months: months,
+      });
+      if (error) throw error;
+
+      return jsonResponse({ ok: true, event: "approved" });
+    }
+
+    if (transaction.status === "expired" || transaction.status === "rejected") {
+      const { error } = await supabaseAdmin
+        .from("Pagamentos")
+        .update({ estado: "rejected", updated_at: new Date().toISOString() })
+        .eq("id", payment.id)
+        .eq("estado", "pending");
+      if (error) throw error;
+      return jsonResponse({ ok: true, event: "rejected" });
+    }
+
+    return jsonResponse({ ok: true, ignored: true, status: transaction.status });
   } catch (error) {
-    console.error("Erro no processamento do webhook:", error);
-    return new Response(JSON.stringify({ error: "server_error" }), {
-      status: 500,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
+    console.error("Error processing ProxyPay webhook:", error);
+    return jsonResponse({ error: "server_error" }, 500);
   }
 });

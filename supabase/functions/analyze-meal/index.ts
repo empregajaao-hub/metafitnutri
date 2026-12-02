@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { getAuthenticatedUser } from "../_shared/auth.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -16,46 +17,55 @@ serve(async (req) => {
     const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
     const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-    const supabaseAnonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
     
     if (!LOVABLE_API_KEY) {
       throw new Error("LOVABLE_API_KEY is not configured");
     }
 
-    const authHeader = req.headers.get("Authorization");
-    const token = authHeader?.startsWith("Bearer ") ? authHeader.replace("Bearer ", "") : null;
+    const user = await getAuthenticatedUser(req);
+    if (!user) {
+      return new Response(
+        JSON.stringify({ error: "Autenticação obrigatória." }),
+        { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+    const userId = user.id;
 
-    let userId: string | null = null;
-    if (token) {
-      const supabaseAuth = createClient(supabaseUrl, supabaseAnonKey);
-      const { data: { user }, error: authError } = await supabaseAuth.auth.getUser(token);
-      if (!authError && user) {
-        userId = user.id;
-      }
+    const supabaseCheck = createClient(supabaseUrl, supabaseServiceKey);
+    const { data: subscription } = await supabaseCheck
+      .from("user_subscriptions")
+      .select("plan, is_active, end_date, trial_start_date")
+      .eq("user_id", userId)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    const now = new Date();
+    const trialEnd = subscription?.trial_start_date
+      ? new Date(new Date(subscription.trial_start_date).getTime() + 7 * 24 * 60 * 60 * 1000)
+      : null;
+    const isTrialActive = trialEnd && now < trialEnd;
+    const isPaidActive = subscription?.is_active && subscription?.plan !== 'free' && subscription?.end_date &&
+      new Date(subscription.end_date) > now;
+
+    if (!isTrialActive && !isPaidActive) {
+      return new Response(
+        JSON.stringify({ error: "Subscrição expirada. Por favor, renove o seu plano para continuar." }),
+        { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
     }
 
-    if (userId) {
-      const supabaseCheck = createClient(supabaseUrl, supabaseServiceKey);
-      const { data: subscription } = await supabaseCheck
-        .from("user_subscriptions")
-        .select("plan, is_active, end_date, trial_start_date")
-        .eq("user_id", userId)
-        .single();
-
-      const now = new Date();
-      const trialEnd = subscription?.trial_start_date
-        ? new Date(new Date(subscription.trial_start_date).getTime() + 7 * 24 * 60 * 60 * 1000)
-        : null;
-      const isTrialActive = trialEnd && now < trialEnd;
-      const isPaidActive = subscription?.is_active && subscription?.plan !== 'free' && subscription?.end_date &&
-        new Date(subscription.end_date) > now;
-
-      if (!isTrialActive && !isPaidActive) {
-        return new Response(
-          JSON.stringify({ error: "Subscrição expirada. Por favor, renove o seu plano para continuar." }),
-          { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-        );
-      }
+    if (typeof imageBase64 !== "string" || imageBase64.length < 100 || imageBase64.length > 7_000_000) {
+      return new Response(
+        JSON.stringify({ error: "Imagem inválida ou superior a 5 MB." }),
+        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+    if (additionalIngredients && (typeof additionalIngredients !== "string" || additionalIngredients.length > 500)) {
+      return new Response(
+        JSON.stringify({ error: "Ingredientes adicionais inválidos." }),
+        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
     }
 
     const supabaseAdmin = createClient(supabaseUrl, supabaseServiceKey);
@@ -132,7 +142,7 @@ Responda APENAS com um JSON válido no seguinte formato:
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: "google/gemini-2.5-flash",
+        model: "google/gemini-3.8-flash",
         messages: [
           { role: "system", content: systemPrompt },
           { 
@@ -166,8 +176,7 @@ Responda APENAS com um JSON válido no seguinte formato:
 
     const data = await response.json();
     const content = data.choices[0].message.content;
-    console.log("Conteúdo recebido da IA:", content);
-    
+
     let result;
     try {
       const jsonMatch = content.match(/\{[\s\S]*\}/);
@@ -179,7 +188,7 @@ Responda APENAS com um JSON válido no seguinte formato:
     }
 
     if (userId) {
-      let savedImageUrl: string | null = null;
+      let savedImagePath: string | null = null;
       try {
         const base64Match = imageBase64.match(/^data:image\/(\w+);base64,(.+)$/);
         if (base64Match) {
@@ -193,8 +202,7 @@ Responda APENAS com um JSON válido no seguinte formato:
             .upload(fileName, binaryData, { contentType: `image/${base64Match[1]}`, upsert: false });
           
           if (!uploadErr) {
-            const { data: urlData } = supabaseAdmin.storage.from("meal-images").getPublicUrl(fileName);
-            savedImageUrl = urlData.publicUrl;
+            savedImagePath = fileName;
           }
         }
       } catch (imgErr) {
@@ -205,7 +213,7 @@ Responda APENAS com um JSON válido no seguinte formato:
         .from("meal_analyses")
         .insert({
           user_id: userId,
-          image_url: savedImageUrl,
+          image_url: savedImagePath,
           estimated_calories: result.estimated_calories || 0,
           protein_g: result.protein_g || 0,
           carbs_g: result.carbs_g || 0,

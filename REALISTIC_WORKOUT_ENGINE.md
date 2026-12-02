@@ -7,11 +7,10 @@ O **Realistic Workout Engine** é um sistema completo de treino com IA que trans
 ## 🎯 Características Principais
 
 ### 1. **RealisticWorkoutEngine Component**
-- Reprodutor de vídeo profissional com controles avançados
-- Suporte para múltiplos ângulos de visualização (Frente e Lateral)
-- Controle de velocidade (0.5x até 2x)
+- Reprodutor de vídeo real (MP4) com controlo de velocidade, espelhamento e reinício
+- Poster WebP e fallback estático se o ficheiro falhar — nunca stickman
 - Coach Mode com dicas em tempo real
-- Fallback automático para animações SVG se vídeo falhar
+- Sessões geradas pelo objetivo do utilizador, com séries, repetições e pausa
 
 **Localização:** `src/components/RealisticWorkoutEngine.tsx`
 
@@ -75,23 +74,30 @@ O **Realistic Workout Engine** é um sistema completo de treino com IA que trans
 
 ### Exercícios Disponíveis
 
-#### Casa (Sem Equipamento)
-- ✅ Agachamento
-- ✅ Flexões
-- ✅ Prancha
-- ✅ Saltos (Jumping Jack)
-- ✅ Escalador (Mountain Climber)
-- ✅ Ponte de Glúteo
-- ✅ Burpee
+Biblioteca fechada em `src/data/workoutLibrary.ts`: **21 exercícios, todos com
+vídeo MP4 e poster WebP**. Não existe exercício sem animação e não é usado
+stickman.
 
-#### Ginásio (Com Equipamento)
-- ✅ Supino
-- ✅ Peso Morto
-- ✅ Leg Press
-- ✅ Puxada na Barra
-- ✅ Rosca Bíceps
-- ✅ Tríceps na Polia
-- ✅ Desenvolvimento de Ombro
+#### Casa / peso corporal
+Agachamento, Afundo, Agachamento com Salto, Flexões, Burpees, Polichinelos,
+Elevação Pélvica, Superman, Contração Abdominal.
+
+#### Ginásio
+Supino Reto, Agachamento com Barra, Leg Press, Cadeira Extensora,
+Levantamento Terra, Puxada Alta, Remada Curvada, Rosca Direta,
+Desenvolvimento de Ombros, Elevação Lateral, Extensão de Tríceps, Esteira.
+
+### Prescrição por objetivo
+
+`src/data/workoutPrograms.ts` gera a sessão do dia a partir do objetivo do
+perfil (`lose`, `maintain`, `gain`):
+
+- **Perder peso:** circuito, 12–20 repetições, 30–45 s de pausa;
+- **Manter forma:** força equilibrada, 8–15 repetições, 60–90 s;
+- **Ganhar massa:** compostos pesados, 5–10 repetições, 90–150 s e
+  progressão de série a partir da 3.ª semana.
+
+Domingo é sempre recuperação ativa com exercícios leves da mesma biblioteca.
 
 ## 🌍 Localização em Português de Angola (pt-AO)
 
@@ -155,23 +161,37 @@ export default function Dashboard() {
 ## 🎬 Integração de Vídeos
 
 ### Formato Recomendado
-- **Codec:** H.264 (MP4)
+- **Codec:** H.264 (MP4), `yuv420p`, `faststart`
 - **Duração:** 5-20 segundos (loop)
-- **Resolução:** 1080p para melhor qualidade
-- **Taxa de Quadros:** 30fps
-- **Tamanho:** < 5MB para otimização mobile
+- **Resolução:** 720x720 (suficiente para mobile)
+- **Taxa de Quadros:** 15fps
+- **Tamanho:** ~120-160 KB por exercício
 
 ### Estrutura de Pastas
 ```
-public/
-├── animations/
-│   ├── squat.mp4
-│   ├── pushups.mp4
-│   ├── plank.mp4
-│   ├── jumping_jacks.mp4
-│   ├── bench_press.mp4
-│   └── ...
+resources/exercise-sources/     ← originais, fora do bundle
+├── agachamento.gif / .png
+├── flexao.gif / .png
+├── polichinelos.gif / .png
+├── supino-reto.gif / .png
+└── source-manifest.json       ← origem, SHA-256 e direitos
+
+public/animations/exercises/    ← apenas o que o app descarrega
+├── agachamento.mp4 / .webp
+├── flexao.mp4 / .webp
+├── polichinelos.mp4 / .webp
+├── supino-reto.mp4 / .webp
+└── manifest.json
+
+scripts/
+├── download-exercise-assets.mjs
+└── convert-exercise-assets.mjs   ← GIF → MP4 e PNG → WebP
 ```
+
+> **Importante:** quando o vídeo não existe ou falha, o app mostra a imagem
+> estática correspondente. Não é usado stickman. Prancha ainda não tem
+> animação licenciada e usa apenas imagem estática. Confirmar os direitos de
+> redistribuição com Gif do Treino antes de publicar.
 
 ### Adicionar Novo Exercício
 
@@ -269,10 +289,10 @@ Editar `src/data/workoutPrograms.json`:
 ## 🐛 Troubleshooting
 
 ### Vídeo não carrega
-1. Verificar URL em `exercises.json`
-2. Confirmar que arquivo existe em `public/animations/`
-3. Verificar formato de vídeo (MP4 H.264)
-4. Fallback automático para animação SVG
+1. Verificar URL em `exercises.json` (`/animations/exercises/<id>.mp4`)
+2. Confirmar que o arquivo existe em `public/animations/exercises/`
+3. Verificar formato de vídeo (MP4 H.264, `faststart`)
+4. O componente mostra automaticamente a imagem estática (`poster`) — nunca stickman
 
 ### Coach Mode não aparece
 1. Confirmar que `coachModeActive` está `true`

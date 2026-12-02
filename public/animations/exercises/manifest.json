@@ -1,0 +1,149 @@
+[
+  {
+    "id": "agachamento",
+    "video": "/animations/exercises/agachamento.mp4",
+    "poster": "/animations/exercises/agachamento.webp",
+    "bytes": 123864,
+    "sourceSha256": "9bf078772d3b4afde76826ec8dffc878544353af72b2660d59e7178cb9f1ca2b"
+  },
+  {
+    "id": "afundo",
+    "video": "/animations/exercises/afundo.mp4",
+    "poster": "/animations/exercises/afundo.webp",
+    "bytes": 123328,
+    "sourceSha256": "fc602a542d5afa607b994b5fa8248e884b8ab84e2f4d314c921139993d7bb549"
+  },
+  {
+    "id": "agachamento-salto",
+    "video": "/animations/exercises/agachamento-salto.mp4",
+    "poster": "/animations/exercises/agachamento-salto.webp",
+    "bytes": 112280,
+    "sourceSha256": "e2f63933e7f9f3b9ffa53032158b6cbb35534d50bb8c1c0357e302f0d5e759aa"
+  },
+  {
+    "id": "flexao",
+    "video": "/animations/exercises/flexao.mp4",
+    "poster": "/animations/exercises/flexao.webp",
+    "bytes": 160389,
+    "sourceSha256": "41b1a70e70486f144cd8af15c18d0eb2c6351ac2ba32f8135d50a312cd3f4a53"
+  },
+  {
+    "id": "burpees",
+    "video": "/animations/exercises/burpees.mp4",
+    "poster": "/animations/exercises/burpees.webp",
+    "bytes": 93364,
+    "sourceSha256": "2e29ce04a2d39de7c51c1e50b0567674dcd02889f31f0fa8dae06a216deb7734"
+  },
+  {
+    "id": "polichinelos",
+    "video": "/animations/exercises/polichinelos.mp4",
+    "poster": "/animations/exercises/polichinelos.webp",
+    "bytes": 119570,
+    "sourceSha256": "75f9a0d670ac8b0f78809ae98b3b6db5405bac7d9fa8270fe795071dda5b600b"
+  },
+  {
+    "id": "elevacao-pelvica",
+    "video": "/animations/exercises/elevacao-pelvica.mp4",
+    "poster": "/animations/exercises/elevacao-pelvica.webp",
+    "bytes": 106463,
+    "sourceSha256": "f9b11ef0ec347e8221a35457231a2a244612d44f528f08fcad24c6f7534f20a7"
+  },
+  {
+    "id": "superman",
+    "video": "/animations/exercises/superman.mp4",
+    "poster": "/animations/exercises/superman.webp",
+    "bytes": 89559,
+    "sourceSha256": "39a93c08768b79440bf6ce8e5588c1580f5b84101e5595727382b9349c6520c1"
+  },
+  {
+    "id": "abdominal",
+    "video": "/animations/exercises/abdominal.mp4",
+    "poster": "/animations/exercises/abdominal.webp",
+    "bytes": 37524,
+    "sourceSha256": "c4d7377601d280377d4ab23fe58f10105a9b6c805f4a7bd49d27dfa07c339f27"
+  },
+  {
+    "id": "supino-reto",
+    "video": "/animations/exercises/supino-reto.mp4",
+    "poster": "/animations/exercises/supino-reto.webp",
+    "bytes": 134526,
+    "sourceSha256": "43eb1f012bf256176d4985c42327ef9b320539a75004fb761ff634a34ebace00"
+  },
+  {
+    "id": "agachamento-barra",
+    "video": "/animations/exercises/agachamento-barra.mp4",
+    "poster": "/animations/exercises/agachamento-barra.webp",
+    "bytes": 151703,
+    "sourceSha256": "54c82c90df98e89d81c21a70017fb47afe9df78ebe80a2d1dc04056d7dc30337"
+  },
+  {
+    "id": "leg-press",
+    "video": "/animations/exercises/leg-press.mp4",
+    "poster": "/animations/exercises/leg-press.webp",
+    "bytes": 114314,
+    "sourceSha256": "9bbf422b0801a6c790e6f97503f6d3f21428716e45cbab36335d4b716df23992"
+  },
+  {
+    "id": "cadeira-extensora",
+    "video": "/animations/exercises/cadeira-extensora.mp4",
+    "poster": "/animations/exercises/cadeira-extensora.webp",
+    "bytes": 118249,
+    "sourceSha256": "e3a178291c4a8f11c5648bb025f7968d45c775079475a6f26c3a886b5f1bb8a4"
+  },
+  {
+    "id": "levantamento-terra",
+    "video": "/animations/exercises/levantamento-terra.mp4",
+    "poster": "/animations/exercises/levantamento-terra.webp",
+    "bytes": 125644,
+    "sourceSha256": "5a8b37cee44561a0310af0ab5372380941f04aa4217cf13f3677477ceda99e03"
+  },
+  {
+    "id": "puxada-alta",
+    "video": "/animations/exercises/puxada-alta.mp4",
+    "poster": "/animations/exercises/puxada-alta.webp",
+    "bytes": 103760,
+    "sourceSha256": "6c99de065d9f3d92613e022fafed5dbd87c662e488e3f1dfa266016dc71a8566"
+  },
+  {
+    "id": "remada-curvada",
+    "video": "/animations/exercises/remada-curvada.mp4",
+    "poster": "/animations/exercises/remada-curvada.webp",
+    "bytes": 132802,
+    "sourceSha256": "163f19dc5356d5a630e91e97a944eeee36e92549b44dc6c0116a2a7065ab35bb"
+  },
+  {
+    "id": "rosca-barra",
+    "video": "/animations/exercises/rosca-barra.mp4",
+    "poster": "/animations/exercises/rosca-barra.webp",
+    "bytes": 102466,
+    "sourceSha256": "3bda6f6db569c5da4fc2f268fac5d96cc6ef14a78c499521c4997c0b31052893"
+  },
+  {
+    "id": "desenvolvimento-ombros",
+    "video": "/animations/exercises/desenvolvimento-ombros.mp4",
+    "poster": "/animations/exercises/desenvolvimento-ombros.webp",
+    "bytes": 119457,
+    "sourceSha256": "f8192bd88a9f780656f881539e87156cb1a6a06480f22e7e196b168c1fae4c4b"
+  },
+  {
+    "id": "elevacao-lateral",
+    "video": "/animations/exercises/elevacao-lateral.mp4",
+    "poster": "/animations/exercises/elevacao-lateral.webp",
+    "bytes": 82949,
+    "sourceSha256": "42cde13b16aa80bc33d177089f2ceb95c84282a67ec782a1c1a7c3691cb46e75"
+  },
+  {
+    "id": "triceps-barra",
+    "video": "/animations/exercises/triceps-barra.mp4",
+    "poster": "/animations/exercises/triceps-barra.webp",
+    "bytes": 113101,
+    "sourceSha256": "191c8fdba56441fbd394d1889d51043575530840b7a22f8b1ad2917a38bc7656"
+  },
+  {
+    "id": "esteira",
+    "video": "/animations/exercises/esteira.mp4",
+    "poster": "/animations/exercises/esteira.webp",
+    "bytes": 134683,
+    "sourceSha256": "e5d45efcd5314588feffa6b2d4f22ef3a8cc774e8f076ec118a9b30914b26491"
+  }
+]

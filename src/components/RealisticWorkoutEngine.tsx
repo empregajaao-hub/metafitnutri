@@ -1,8 +1,9 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { Play, Pause, RotateCcw, Layers } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Slider } from '@/components/ui/slider';
-import { Badge } from '@/components/ui/badge';
+import React, { useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { Pause, Play, RotateCcw, Layers } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Slider } from "@/components/ui/slider";
+import { Badge } from "@/components/ui/badge";
 
 interface RealisticWorkoutEngineProps {
   exerciseId: string;
@@ -10,6 +11,8 @@ interface RealisticWorkoutEngineProps {
   fallbackAnimation?: React.ReactNode;
   coachCues?: string[];
   onComplete?: () => void;
+  paused?: boolean;
+  onPauseToggle?: () => void;
 }
 
 const RealisticWorkoutEngine: React.FC<RealisticWorkoutEngineProps> = ({
@@ -17,153 +20,148 @@ const RealisticWorkoutEngine: React.FC<RealisticWorkoutEngineProps> = ({
   animationUrl,
   fallbackAnimation,
   coachCues = [],
-  onComplete
+  onComplete,
+  paused = false,
+  onPauseToggle,
 }) => {
   const [isPlaying, setIsPlaying] = useState(true);
   const [playbackRate, setPlaybackRate] = useState(1);
-  const [viewAngle, setViewAngle] = useState<'front' | 'side'>('front');
+  const [mirrored, setMirrored] = useState(false);
   const [currentCueIndex, setCurrentCueIndex] = useState(0);
   const [hasError, setHasError] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
-
-  // Garantir que a animação URL correta seja usada se for local
-  const finalAnimationUrl = animationUrl.startsWith('/animations/') ? animationUrl : animationUrl;
+  const reduceMotion = useReducedMotion();
+  const playing = isPlaying && !paused && !reduceMotion;
+  // GIF/imagem não são reproduzíveis em <video> — usamos a demonstração estática.
+  const isVideo = /\.(mp4|webm)$/i.test(animationUrl);
 
   useEffect(() => {
-    if (videoRef.current) {
-      if (isPlaying) {
-        videoRef.current.play().catch(() => setHasError(true));
-      } else {
-        videoRef.current.pause();
-      }
+    setHasError(false);
+    setCurrentCueIndex(0);
+  }, [exerciseId, animationUrl]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || hasError || !isVideo) return;
+    video.playbackRate = playbackRate;
+    if (playing) {
+      video.play().catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        setHasError(true);
+      });
+    } else {
+      video.pause();
     }
-  }, [isPlaying, finalAnimationUrl]);
+  }, [playing, playbackRate, animationUrl, hasError, isVideo]);
 
   useEffect(() => {
-    if (videoRef.current) {
-      videoRef.current.playbackRate = playbackRate;
-    }
-  }, [playbackRate]);
-
-  // Rotate coach cues every 5 seconds
-  useEffect(() => {
-    if (coachCues.length === 0) return;
-    
-    const interval = setInterval(() => {
-      setCurrentCueIndex((prev) => (prev + 1) % coachCues.length);
+    if (!playing || coachCues.length < 2) return;
+    const interval = window.setInterval(() => {
+      setCurrentCueIndex((previous) => (previous + 1) % coachCues.length);
     }, 5000);
-    
-    return () => clearInterval(interval);
-  }, [coachCues]);
+    return () => window.clearInterval(interval);
+  }, [playing, coachCues]);
 
-  const togglePlay = () => setIsPlaying(!isPlaying);
-  
+  const togglePlay = () => {
+    if (onPauseToggle) onPauseToggle();
+    else setIsPlaying((previous) => !previous);
+  };
+
   const handleRestart = () => {
-    if (videoRef.current) {
-      videoRef.current.currentTime = 0;
-      videoRef.current.play();
-      setIsPlaying(true);
-    }
+    if (!videoRef.current) return;
+    videoRef.current.currentTime = 0;
+    setIsPlaying(true);
+    if (paused && onPauseToggle) onPauseToggle();
   };
 
-  const toggleAngle = () => {
-    setViewAngle(viewAngle === 'front' ? 'side' : 'front');
-  };
+  const coachOverlay = coachCues.length > 0 && playing && (
+    <div className="pointer-events-none absolute inset-x-0 bottom-20 z-20 px-4" aria-live="polite">
+      <AnimatePresence mode="wait">
+        <motion.div
+          key={currentCueIndex}
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -8 }}
+          className="rounded-xl border border-white/10 bg-black/65 p-3 backdrop-blur-md"
+        >
+          <p className="text-center text-sm font-medium text-white md:text-base">
+            {coachCues[currentCueIndex]}
+          </p>
+        </motion.div>
+      </AnimatePresence>
+    </div>
+  );
 
-  // Se houver erro ou não houver URL, usamos o fallback
-  if (hasError || !finalAnimationUrl) {
+  if (hasError || !isVideo) {
     return (
-      <div className="relative w-full aspect-video bg-neutral-900 rounded-2xl flex items-center justify-center overflow-hidden border border-primary/20 shadow-2xl">
+      <div className="relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-2xl border border-primary/20 bg-neutral-900 shadow-xl">
         {fallbackAnimation}
-        
-        {coachCues.length > 0 && isPlaying && (
-          <div className="absolute bottom-6 left-0 right-0 px-4 pointer-events-none z-30">
-            <div className="bg-black/60 backdrop-blur-md border border-white/10 p-3 rounded-xl animate-in fade-in slide-in-from-bottom-4 duration-500">
-              <p className="text-white text-center font-medium text-sm md:text-base">
-                " {coachCues[currentCueIndex]} "
-              </p>
-            </div>
-          </div>
-        )}
+        {coachOverlay}
       </div>
     );
   }
 
   return (
-    <div className="relative w-full max-w-2xl mx-auto bg-black rounded-2xl overflow-hidden shadow-2xl border border-primary/20 group">
-      {/* Video Player */}
-      <div className="relative aspect-video bg-neutral-900 flex items-center justify-center">
+    <div className="group relative mx-auto w-full max-w-2xl overflow-hidden rounded-2xl border border-primary/20 bg-black shadow-xl">
+      <div className="relative flex aspect-video items-center justify-center bg-neutral-950">
         <video
+          key={animationUrl}
           ref={videoRef}
-          src={finalAnimationUrl}
-          loop
+          src={animationUrl}
+          loop={!onComplete}
           muted
           playsInline
-          autoPlay
-          className="w-full h-full object-cover"
+          autoPlay={playing}
+          preload="metadata"
+          aria-label={`Demonstração do exercício ${exerciseId}`}
+          className={`h-full w-full object-contain transition-transform duration-500 ${mirrored ? "-scale-x-100" : "scale-x-100"}`}
           onEnded={onComplete}
           onError={() => setHasError(true)}
         />
-        
-        {/* Coach Overlay */}
-        {coachCues.length > 0 && isPlaying && (
-          <div className="absolute bottom-16 left-0 right-0 px-4 pointer-events-none">
-            <div className="bg-black/60 backdrop-blur-md border border-white/10 p-3 rounded-xl animate-in fade-in slide-in-from-bottom-4 duration-500">
-              <p className="text-white text-center font-medium text-sm md:text-base">
-                " {coachCues[currentCueIndex]} "
-              </p>
+
+        {coachOverlay}
+
+        <div className="absolute right-4 top-4 flex gap-2">
+          {mirrored && <Badge variant="secondary" className="border-none bg-black/55 text-white">Espelhado</Badge>}
+        </div>
+
+        {!playing && (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/20">
+            <div className="flex h-16 w-16 items-center justify-center rounded-full bg-primary/85 shadow-lg">
+              <Play className="h-8 w-8 fill-white text-white" />
             </div>
           </div>
         )}
-
-        {/* Angle Badge */}
-        <div className="absolute top-4 right-4">
-          <Badge variant="secondary" className="bg-black/50 backdrop-blur-sm text-white border-none">
-            Vista: {viewAngle === 'front' ? 'Frente' : 'Lateral'}
-          </Badge>
-        </div>
       </div>
 
-      {/* Controls Overlay */}
-      <div className="absolute inset-x-0 bottom-0 p-4 bg-gradient-to-t from-black/80 via-black/40 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300">
-        <div className="flex flex-col gap-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Button size="icon" variant="ghost" className="text-white hover:bg-white/20" onClick={togglePlay}>
-                {isPlaying ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5" />}
-              </Button>
-              <Button size="icon" variant="ghost" className="text-white hover:bg-white/20" onClick={handleRestart}>
-                <RotateCcw className="w-5 h-5" />
-              </Button>
-              <Button size="icon" variant="ghost" className="text-white hover:bg-white/20" onClick={toggleAngle}>
-                <Layers className="w-5 h-5" />
-              </Button>
-            </div>
-
-            <div className="flex items-center gap-4 min-w-[120px]">
-              <span className="text-white text-xs font-bold whitespace-nowrap">
-                Velocidade: {playbackRate}x
-              </span>
-              <Slider
-                value={[playbackRate]}
-                min={0.5}
-                max={2}
-                step={0.25}
-                onValueChange={(val) => setPlaybackRate(val[0])}
-                className="w-24"
-              />
-            </div>
+      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/55 to-transparent p-4 opacity-100 transition-opacity duration-300 md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-1">
+            <Button size="icon" variant="ghost" aria-label={playing ? "Pausar demonstração" : "Reproduzir demonstração"} className="text-white hover:bg-white/20" onClick={togglePlay}>
+              {playing ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5" />}
+            </Button>
+            <Button size="icon" variant="ghost" aria-label="Reiniciar demonstração" className="text-white hover:bg-white/20" onClick={handleRestart}>
+              <RotateCcw className="h-5 w-5" />
+            </Button>
+            <Button size="icon" variant="ghost" aria-label={mirrored ? "Restaurar orientação" : "Espelhar animação"} aria-pressed={mirrored} className="text-white hover:bg-white/20" onClick={() => setMirrored((previous) => !previous)}>
+              <Layers className="h-5 w-5" />
+            </Button>
           </div>
+
+          <label className="flex min-w-[150px] items-center gap-3 text-xs font-bold text-white">
+            <span className="whitespace-nowrap">{playbackRate}x</span>
+            <Slider
+              aria-label="Velocidade da animação"
+              value={[playbackRate]}
+              min={0.5}
+              max={2}
+              step={0.25}
+              onValueChange={(value) => setPlaybackRate(value[0] ?? 1)}
+              className="w-24"
+            />
+          </label>
         </div>
       </div>
-      
-      {!isPlaying && (
-        <div className="absolute inset-0 flex items-center justify-center bg-black/20 pointer-events-none">
-          <div className="w-16 h-16 bg-primary/80 rounded-full flex items-center justify-center">
-            <Play className="w-8 h-8 text-white fill-white" />
-          </div>
-        </div>
-      )}
     </div>
   );
 };

@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 import StreakBadge from "./StreakBadge";
 import DailyMissions from "./DailyMissions";
 import LevelCard from "./LevelCard";
+import { getSignedMealImageUrl, removeMealImage } from "@/utils/mealImages";
 
 interface DashboardProps {
   userName: string;
@@ -144,7 +145,14 @@ const Dashboard = ({ userName, userGoal, weight, height, age, activityLevel, gen
       .gte("created_at", today.toISOString())
       .order("created_at", { ascending: false });
     if (meals) {
-      setTodayMeals(meals);
+      const mealsWithImages = await Promise.all(
+        meals.map(async (meal) => ({
+          ...meal,
+          image_path: meal.image_url,
+          image_url: await getSignedMealImageUrl(meal.image_url),
+        })),
+      );
+      setTodayMeals(mealsWithImages);
       const totalCal = meals.reduce((s, m) => s + (m.estimated_calories || 0), 0);
       setTodayCalories(totalCal);
       setTodayProtein(meals.reduce((s, m) => s + (m.protein_g || 0), 0));
@@ -161,6 +169,10 @@ const Dashboard = ({ userName, userGoal, weight, height, age, activityLevel, gen
   };
 
   const handleDeleteMeal = async (id: string) => {
+    const meal = todayMeals.find((item) => item.id === id);
+    const { error: storageError } = await removeMealImage(meal?.image_path || null);
+    if (storageError) return;
+
     const { error } = await supabase.from("meal_analyses").delete().eq("id", id);
     if (!error) {
       const updated = todayMeals.filter(m => m.id !== id);

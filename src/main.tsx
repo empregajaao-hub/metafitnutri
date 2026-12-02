@@ -1,17 +1,9 @@
 import { createRoot } from "react-dom/client";
 import App from "./App.tsx";
 import "./index.css";
+import "./styles/native.css";
 
-// Web Push needs a real service worker file (public/sw.js)
-// O Vite PWA Plugin cuida do registro do SW se configurado corretamente.
-// Mas se precisarmos de registro manual, devemos apontar para o arquivo gerado ou usar a estratégia do plugin.
-if ("serviceWorker" in navigator && import.meta.env.PROD) {
-  window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/registerSW.js").catch((err) => {
-      console.log("SW registration failed:", err);
-    });
-  });
-}
+// The Vite PWA plugin registers /sw.js. Do not register registerSW.js as a worker.
 
 // Capture install prompt globally so the /install page can use it even if event fires early
 window.addEventListener("beforeinstallprompt", (e) => {

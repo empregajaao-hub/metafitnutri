@@ -4,10 +4,6 @@ const config: CapacitorConfig = {
   appId: 'com.lovable.metafitnutri',
   appName: 'METAFIT NUTRI',
   webDir: 'dist',
-  server: {
-    url: 'https://6c2c0850-2310-4196-8df5-9d0823bba40c.lovableproject.com?forceHideBadge=true',
-    cleartext: true
-  },
   plugins: {
     SplashScreen: {
       launchShowDuration: 2000,
@@ -32,7 +28,7 @@ const config: CapacitorConfig = {
     },
   },
   android: {
-    allowMixedContent: true,
+    allowMixedContent: false,
     backgroundColor: '#FCF8F3',
   },
   ios: {

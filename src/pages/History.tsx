@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import MobileBottomNav from "@/components/MobileBottomNav";
 import { motion } from "framer-motion";
+import { getSignedMealImageUrl, removeMealImage } from "@/utils/mealImages";
 
 const History = () => {
   const [meals, setMeals] = useState<any[]>([]);
@@ -33,7 +34,15 @@ const History = () => {
         supabase.from("favorite_recipes").select("*").eq("user_id", user.id).order("created_at", { ascending: false }),
       ]);
 
-      setMeals(mealsResponse.data || []);
+      const mealsWithImages = await Promise.all(
+        (mealsResponse.data || []).map(async (meal) => ({
+          ...meal,
+          image_path: meal.image_url,
+          image_url: await getSignedMealImageUrl(meal.image_url),
+        })),
+      );
+
+      setMeals(mealsWithImages);
       setRecipes(recipesResponse.data || []);
       setFavorites(favoritesResponse.data || []);
     } catch (error: any) {
@@ -44,11 +53,21 @@ const History = () => {
   };
 
   const handleDeleteMeal = async (id: string) => {
-    const { error } = await supabase.from("meal_analyses").delete().eq("id", id);
-    if (!error) {
-      setMeals(meals.filter(m => m.id !== id));
-      toast({ title: "Eliminado!", description: "Análise removida." });
+    const meal = meals.find((item) => item.id === id);
+    const { error: storageError } = await removeMealImage(meal?.image_path || null);
+    if (storageError) {
+      toast({ title: "Erro", description: "Não foi possível eliminar a foto.", variant: "destructive" });
+      return;
     }
+
+    const { error } = await supabase.from("meal_analyses").delete().eq("id", id);
+    if (error) {
+      toast({ title: "Erro", description: error.message, variant: "destructive" });
+      return;
+    }
+
+    setMeals(meals.filter(m => m.id !== id));
+    toast({ title: "Eliminado!", description: "Análise e foto removidas." });
   };
 
   const handleDeleteRecipe = async (id: string) => {

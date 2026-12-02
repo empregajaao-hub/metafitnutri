@@ -1,0 +1,185 @@
+/* Native presentation layer: no business selectors or provider dependencies. */
+/* Sem @layer: este ficheiro é processado isoladamente pelo PostCSS. */
+:root {
+    --native-surface: 0 0% 100%;
+    --native-surface-raised: 0 0% 100%;
+    --native-surface-subtle: 210 30% 97%;
+    --native-label: 222 47% 11%;
+    --native-label-secondary: 215 18% 38%;
+    --native-separator: 210 25% 90%;
+    --native-shadow: 0 8px 30px hsl(215 35% 20% / 0.07);
+    color-scheme: light;
+  }
+
+  .dark {
+    --native-surface: 222 44% 9%;
+    --native-surface-raised: 222 38% 13%;
+    --native-surface-subtle: 222 34% 16%;
+    --native-label: 210 35% 96%;
+    --native-label-secondary: 214 20% 72%;
+    --native-separator: 215 25% 22%;
+    --native-shadow: 0 10px 32px hsl(0 0% 0% / 0.28);
+    color-scheme: dark;
+  }
+
+  html {
+    height: 100%;
+    background: hsl(var(--native-surface));
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    min-height: 100dvh;
+    background: hsl(var(--native-surface));
+    color: hsl(var(--native-label));
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  #root {
+    min-height: 100dvh;
+    isolation: isolate;
+  }
+
+  button,
+  [role="button"],
+  a {
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+
+  button,
+  [role="button"] {
+    user-select: none;
+  }
+
+  :focus-visible {
+    outline: 3px solid hsl(var(--primary) / 0.38);
+    outline-offset: 3px;
+  }
+
+  @media (pointer: coarse) {
+    button,
+    [role="button"],
+    input,
+    select,
+    textarea {
+      min-height: 48px;
+    }
+
+    input,
+    select,
+    textarea {
+      font-size: 16px;
+    }
+
+    button:not(:disabled):active,
+    [role="button"]:not([aria-disabled="true"]):active {
+      transform: scale(0.975);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      scroll-behavior: auto !important;
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+
+  .native-page {
+    min-height: 100dvh;
+    padding-top: env(safe-area-inset-top);
+    background: hsl(var(--native-surface));
+  }
+
+  .native-container {
+    width: min(100% - 2rem, 72rem);
+    margin-inline: auto;
+  }
+
+  .native-card {
+    background: hsl(var(--native-surface-raised));
+    border: 1px solid hsl(var(--native-separator) / 0.75);
+    border-radius: 20px;
+    box-shadow: var(--native-shadow);
+  }
+
+  .native-pressable {
+    transition: transform 180ms ease, opacity 180ms ease, background-color 180ms ease, box-shadow 180ms ease;
+  }
+
+  .native-pressable:not(:disabled):active {
+    transform: scale(0.975);
+  }
+
+  .native-top-nav {
+    padding-top: env(safe-area-inset-top);
+    background: hsl(var(--native-surface-raised) / 0.88);
+    border-bottom-color: hsl(var(--native-separator) / 0.75);
+    backdrop-filter: saturate(160%) blur(20px);
+  }
+
+  .native-bottom-nav {
+    padding-bottom: env(safe-area-inset-bottom);
+    background: hsl(var(--native-surface-raised) / 0.94);
+    border-top: 1px solid hsl(var(--native-separator) / 0.8);
+    box-shadow: 0 -8px 30px hsl(215 35% 20% / 0.06);
+    backdrop-filter: saturate(170%) blur(22px);
+  }
+
+  .native-tab {
+    position: relative;
+    border-radius: 14px;
+    margin-block: 4px;
+    transition: color 180ms ease, background-color 180ms ease, transform 180ms ease;
+  }
+
+  .native-tab[aria-current="page"] {
+    color: hsl(var(--primary));
+    background: hsl(var(--primary) / 0.09);
+  }
+
+  .native-tab[aria-current="page"] svg {
+    stroke-width: 2.5;
+  }
+
+  .native-fab {
+    width: 60px;
+    height: 60px;
+    border-radius: 20px;
+    box-shadow: 0 10px 26px hsl(var(--primary) / 0.28);
+  }
+
+  .native-input {
+    min-height: 52px;
+    border-radius: 16px;
+    background: hsl(var(--native-surface-subtle));
+    border-color: hsl(var(--native-separator));
+  }
+
+  .native-chip {
+    display: inline-flex;
+    min-height: 36px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 999px;
+    padding-inline: 12px;
+    font-size: 12px;
+    font-weight: 650;
+  }
+
+  .native-section-title {
+    color: hsl(var(--native-label));
+    font-size: 20px;
+    font-weight: 750;
+    letter-spacing: -0.025em;
+  }
+
+  .native-secondary-text {
+    color: hsl(var(--native-label-secondary));
+  }

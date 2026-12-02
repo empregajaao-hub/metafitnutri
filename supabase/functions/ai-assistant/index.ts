@@ -1,6 +1,6 @@
 import "https://deno.land/x/xhr@0.1.0/mod.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { getAuthenticatedUser } from "../_shared/auth.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -35,54 +35,50 @@ serve(async (req) => {
   }
 
   try {
-    // Get client IP for rate limiting
-    const clientIP = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 
-                     req.headers.get('cf-connecting-ip') || 
-                     'unknown';
-    
-    // Check rate limit
-    if (!checkRateLimit(clientIP)) {
+    const user = await getAuthenticatedUser(req);
+    if (!user) {
+      return new Response(
+        JSON.stringify({ error: "Autenticação obrigatória." }),
+        { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    if (!checkRateLimit(user.id)) {
       return new Response(
         JSON.stringify({ error: 'Muitas requisições. Por favor, aguarde um momento.' }),
         { status: 429, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
 
-    const { messages, userName } = await req.json();
+    const { messages } = await req.json();
+    if (!Array.isArray(messages) || messages.length < 1 || messages.length > 30) {
+      return new Response(JSON.stringify({ error: "Mensagens inválidas." }), {
+        status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    const validMessages = messages.every((message) =>
+      message && (message.role === "user" || message.role === "assistant") &&
+      typeof message.content === "string" && message.content.length > 0 && message.content.length <= 4000
+    );
+    const totalCharacters = messages.reduce((total, message) => total + (message.content?.length || 0), 0);
+    if (!validMessages || totalCharacters > 20000) {
+      return new Response(JSON.stringify({ error: "Mensagens inválidas ou demasiado longas." }), {
+        status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+    const safeMessages = messages.map((message) => ({ role: message.role, content: message.content }));
+
     const LOVABLE_API_KEY = Deno.env.get('LOVABLE_API_KEY');
-    const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
-    const supabaseAnonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
-    
     if (!LOVABLE_API_KEY) {
       throw new Error('LOVABLE_API_KEY não configurada');
     }
 
-    // Optional authentication check - allow unauthenticated but log it
-    const authHeader = req.headers.get("Authorization");
-    let userId = "anonymous";
-    let userFirstName = userName || null;
-    
-    if (authHeader) {
-      const token = authHeader.replace("Bearer ", "");
-      const supabase = createClient(supabaseUrl, supabaseAnonKey);
-      const { data: { user } } = await supabase.auth.getUser(token);
-      if (user) {
-        userId = user.id;
-        // Fetch user profile name if not provided
-        if (!userFirstName) {
-          const { data: profile } = await supabase
-            .from("profiles")
-            .select('"Nome Completo"')
-            .eq("id", user.id)
-            .single();
-          if (profile && profile["Nome Completo"]) {
-            userFirstName = profile["Nome Completo"].split(" ")[0];
-          }
-        }
-      }
-    }
-    
-    console.log("AI Assistant request from:", userId, "Name:", userFirstName, "IP:", clientIP);
+    const fullName = String(user.user_metadata?.full_name || "")
+      .replace(/[\r\n"\\]/g, " ")
+      .slice(0, 80);
+    const userFirstName = fullName.split(" ")[0] || null;
+    console.log("AI Assistant request from:", user.id);
 
     const userContext = userFirstName 
       ? `\n\nCONTEXTO DO UTILIZADOR ATUAL:\n- Nome: ${userFirstName}\n- SEMPRE trate o utilizador pelo nome "${userFirstName}" para criar uma experiência personalizada e amigável.`
@@ -135,10 +131,10 @@ Responde SEMPRE em Português de Angola, de forma amigável e profissional.`;
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        model: 'google/gemini-2.5-flash',
+        model: 'google/gemini-3.8-flash',
         messages: [
           { role: 'system', content: systemPrompt },
-          ...messages
+          ...safeMessages
         ],
         stream: true,
       }),

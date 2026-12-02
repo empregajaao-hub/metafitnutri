@@ -2,10 +2,12 @@ import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { ArrowLeft, Sparkles, ChevronRight, Check } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
+import { completeAnamnesis, saveAnamnesisDraft, type AnamnesisData } from "@/repositories/anamnesisRepository";
+import { firebaseAuth } from "@/integrations/firebase/client";
 
 import genderMale from "@/assets/gender-male.png";
 import genderFemale from "@/assets/gender-female.png";
@@ -26,14 +28,6 @@ const stepVideoMap: Record<number, number> = {
 };
 
 const Anamnesis = () => {
-  const [step, setStep] = useState(1);
-  const [direction, setDirection] = useState(1);
-  const [loading, setLoading] = useState(false);
-  const navigate = useNavigate();
-  const { toast } = useToast();
-  const videoRef = useRef<HTMLVideoElement>(null);
-
-  // Load saved onboarding progress
   const loadSaved = () => {
     try {
       const saved = localStorage.getItem("metafit_onboarding_progress");
@@ -41,6 +35,14 @@ const Anamnesis = () => {
     } catch { return null; }
   };
   const savedData = loadSaved();
+
+  const [step, setStep] = useState(() => Math.min(Math.max(Number(savedData?.step) || 1, 1), TOTAL_STEPS));
+  const [direction, setDirection] = useState(1);
+  const [loading, setLoading] = useState(false);
+  const navigate = useNavigate();
+  const { toast } = useToast();
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const reduceMotion = useReducedMotion();
 
   const [gender, setGender] = useState<Gender>(savedData?.gender || null);
   const [age, setAge] = useState(savedData?.age || 25);
@@ -59,10 +61,24 @@ const Anamnesis = () => {
   const [referralSource, setReferralSource] = useState(savedData?.referralSource || "");
   const [referralDetail, setReferralDetail] = useState(savedData?.referralDetail || "");
 
-  // Auto-save progress on every change
+  const buildData = (): AnamnesisData => ({
+    gender, age, weight, height, goal, targetWeight, activityLevel,
+    healthConditions, otherCondition, dietRestrictions, otherDiet,
+    sleepHours, stressLevel, referralSource, referralDetail,
+  });
+
+  // Save locally during the Supabase transition and privately in Firestore for Firebase users.
   useEffect(() => {
     const data = { gender, age, weight, height, goal, targetWeight, activityLevel, healthConditions, otherCondition, dietRestrictions, otherDiet, sleepHours, stressLevel, referralSource, referralDetail, step };
-    localStorage.setItem("metafit_onboarding_progress", JSON.stringify(data));
+    if (firebaseAuth.currentUser) localStorage.removeItem("metafit_onboarding_progress");
+    else localStorage.setItem("metafit_onboarding_progress", JSON.stringify(data));
+
+    const timeout = window.setTimeout(() => {
+      saveAnamnesisDraft(data).catch(() => {
+        // Keep the current in-memory answers if the cloud draft is temporarily unavailable.
+      });
+    }, 800);
+    return () => window.clearTimeout(timeout);
   }, [gender, age, weight, height, goal, targetWeight, activityLevel, healthConditions, otherCondition, dietRestrictions, otherDiet, sleepHours, stressLevel, referralSource, referralDetail, step]);
   
 
@@ -78,8 +94,10 @@ const Anamnesis = () => {
   }, [goal]);
 
   const checkAuth = async () => {
+    await firebaseAuth.authStateReady();
     const { data: { user } } = await supabase.auth.getUser();
-    if (!user) { navigate("/auth"); return; }
+    if (!user && !firebaseAuth.currentUser) { navigate("/auth"); return; }
+    if (!user) return;
     const { data: profile } = await supabase.from("profiles").select("*").eq("id", user.id).single();
     if (profile) {
       if (profile.Idade) setAge(profile.Idade);
@@ -99,20 +117,16 @@ const Anamnesis = () => {
   const handleSubmit = async () => {
     setLoading(true);
     try {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) throw new Error("Não autenticado");
-      const { error } = await supabase.from("profiles").update({
-        Idade: age, peso: weight, Altura: height,
-        Objetivo: goal || "maintain",
-        "Nivel de Atividade": activityLevel || "moderate",
-        gender: gender || null,
-      }).eq("id", user.id);
-      if (error) throw error;
+      await completeAnamnesis(buildData());
       localStorage.removeItem("metafit_onboarding_progress");
       toast({ title: "Perfil completo! 🎉", description: "O seu plano personalizado está pronto." });
       navigate("/");
-    } catch (error: any) {
-      toast({ title: "Erro", description: error.message, variant: "destructive" });
+    } catch (error) {
+      toast({
+        title: "Erro",
+        description: error instanceof Error ? error.message : "Não foi possível guardar a anamnese.",
+        variant: "destructive",
+      });
     } finally { setLoading(false); }
   };
 
@@ -177,6 +191,8 @@ const Anamnesis = () => {
   // Reusable tap-to-select option (no checkbox)
   const SelectOption = ({ selected, label, desc, onClick, emoji }: { selected: boolean; label: string; desc?: string; onClick: () => void; emoji?: string }) => (
     <motion.button
+      type="button"
+      aria-pressed={selected}
       whileTap={{ scale: 0.97 }}
       onClick={onClick}
       className={`w-full flex items-center gap-4 p-4 rounded-2xl transition-all text-left backdrop-blur-sm border ${
@@ -199,6 +215,8 @@ const Anamnesis = () => {
   // Multi-select option
   const MultiOption = ({ selected, label, onClick }: { selected: boolean; label: string; onClick: () => void }) => (
     <motion.button
+      type="button"
+      aria-pressed={selected}
       whileTap={{ scale: 0.97 }}
       onClick={onClick}
       className={`w-full flex items-center gap-4 p-4 rounded-2xl transition-all text-left backdrop-blur-sm border ${
@@ -217,7 +235,7 @@ const Anamnesis = () => {
   return (
     <div className="h-[100dvh] bg-background text-white flex flex-col overflow-hidden relative" style={{ background: 'linear-gradient(180deg, hsl(215 30% 8%), hsl(220 25% 12%))' }}>
       {/* Video Background */}
-      {currentVideoUrl && (
+      {currentVideoUrl && !reduceMotion && (
         <motion.div
           key={currentVideoUrl}
           initial={{ opacity: 0 }}
@@ -240,25 +258,40 @@ const Anamnesis = () => {
       )}
 
       {/* Header */}
-      <div className="px-6 pt-6 pb-2 flex items-center gap-4 shrink-0 relative z-10">
+      <div className="relative z-10 flex shrink-0 items-center gap-4 px-6 pb-2 pt-6" style={{ paddingTop: "calc(1.5rem + env(safe-area-inset-top))" }}>
         {step > 1 ? (
-          <motion.button 
+          <motion.button
+            type="button"
+            aria-label="Voltar à etapa anterior"
             whileTap={{ scale: 0.9 }}
-            onClick={goBack} 
-            className="w-10 h-10 rounded-xl bg-white/5 border border-white/10 backdrop-blur-md flex items-center justify-center"
+            onClick={goBack}
+            className="native-pressable flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/5 backdrop-blur-md"
           >
-            <ArrowLeft className="w-5 h-5" />
+            <ArrowLeft className="h-5 w-5" aria-hidden="true" />
           </motion.button>
-        ) : <div className="w-10 h-10" />}
-        <div className="flex-1 flex gap-1.5">
-          {Array.from({ length: TOTAL_STEPS }, (_, i) => (
-            <div key={i} className={`flex-1 h-1 rounded-full transition-all duration-700 ${i < step ? "bg-primary shadow-[0_0_8px_rgba(0,180,255,0.5)]" : "bg-white/10"}`} />
-          ))}
+        ) : <div className="h-10 w-10" />}
+        <div className="flex-1">
+          <div className="mb-2 flex items-center justify-between text-[11px] font-medium text-white/65">
+            <span>Etapa {step} de {TOTAL_STEPS}</span>
+            <span>{Math.round((step / TOTAL_STEPS) * 100)}%</span>
+          </div>
+          <div
+            role="progressbar"
+            aria-label="Progresso da anamnese"
+            aria-valuemin={1}
+            aria-valuemax={TOTAL_STEPS}
+            aria-valuenow={step}
+            className="flex gap-1.5"
+          >
+            {Array.from({ length: TOTAL_STEPS }, (_, i) => (
+              <div key={i} className={`h-1 flex-1 rounded-full transition-all duration-700 ${i < step ? "bg-primary shadow-[0_0_8px_rgba(0,180,255,0.5)]" : "bg-white/10"}`} />
+            ))}
+          </div>
         </div>
       </div>
 
       {/* Content */}
-      <div className="flex-1 flex flex-col px-5 overflow-hidden relative z-10">
+      <div className="relative z-10 flex-1 overflow-y-auto px-5">
         <AnimatePresence mode="wait" custom={direction}>
           <motion.div
             key={step}
@@ -267,8 +300,8 @@ const Anamnesis = () => {
             initial="enter"
             animate="center"
             exit="exit"
-            transition={{ duration: 0.3, ease: "easeInOut" }}
-            className="flex-1 flex flex-col"
+            transition={{ duration: reduceMotion ? 0 : 0.3, ease: "easeInOut" }}
+            className="flex min-h-full flex-col"
           >
             {/* Step 1: Gender */}
             {step === 1 && (
@@ -284,6 +317,8 @@ const Anamnesis = () => {
                   ]).map((g) => (
                     <motion.button
                       key={g.id}
+                      type="button"
+                      aria-pressed={gender === g.id}
                       whileHover={{ scale: 1.05 }}
                       whileTap={{ scale: 0.95 }}
                       onClick={() => setGender(g.id)}
@@ -529,7 +564,7 @@ const Anamnesis = () => {
                     <p className="text-sm font-semibold mb-2 text-white/80">Horas de sono por noite</p>
                     <div className="grid grid-cols-2 gap-2">
                       {(["Menos de 5h", "5-7 horas", "7-8 horas", "Mais de 8h"]).map((s) => (
-                        <button key={s} onClick={() => setSleepHours(s)}
+                        <button key={s} type="button" aria-pressed={sleepHours === s} onClick={() => setSleepHours(s)}
                           className={`p-2.5 rounded-xl text-xs font-medium transition-all ${
                             sleepHours === s ? "bg-primary text-white" : "bg-white/10 text-white/60 border border-white/20"
                           }`}>{s}</button>
@@ -540,7 +575,7 @@ const Anamnesis = () => {
                     <p className="text-sm font-semibold mb-2 text-white/80">Nível de stress</p>
                     <div className="grid grid-cols-2 gap-2">
                       {(["Baixo", "Moderado", "Alto", "Muito Alto"]).map((s) => (
-                        <button key={s} onClick={() => setStressLevel(s)}
+                        <button key={s} type="button" aria-pressed={stressLevel === s} onClick={() => setStressLevel(s)}
                           className={`p-2.5 rounded-xl text-xs font-medium transition-all ${
                             stressLevel === s ? "bg-primary text-white" : "bg-white/10 text-white/60 border border-white/20"
                           }`}>{s}</button>
@@ -616,6 +651,13 @@ const Anamnesis = () => {
                     </motion.div>
                   ))}
                 </div>
+                <div className="rounded-2xl border border-white/10 bg-white/5 p-4 text-left text-xs text-white/65">
+                  <h2 className="mb-2 text-sm font-bold text-white">Rever as minhas respostas</h2>
+                  <p>Peso atual: <strong>{weight} kg</strong> · Peso-meta: <strong>{targetWeight} kg</strong></p>
+                  <p className="mt-1">Saúde: {[...healthConditions, otherCondition.trim()].filter(Boolean).join(", ") || "Não indicado"}</p>
+                  <p className="mt-1">Restrições: {[...dietRestrictions, otherDiet.trim()].filter(Boolean).join(", ") || "Não indicado"}</p>
+                  <p className="mt-1">Sono: {sleepHours} · Stress: {stressLevel}</p>
+                </div>
                 <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.6 }}
                   className="text-center text-white/40 text-xs">
                   Plano ajustado para {goal === "lose" ? `perder ${kgDiff}kg` : goal === "gain" ? `ganhar ${kgDiff}kg` : "manter o peso"}
@@ -627,8 +669,9 @@ const Anamnesis = () => {
       </div>
 
       {/* Bottom button */}
-      <div className="px-5 pb-6 pt-2 shrink-0 relative z-10">
+      <div className="relative z-10 shrink-0 px-5 pb-6 pt-2" style={{ paddingBottom: "calc(1.5rem + env(safe-area-inset-bottom))" }}>
         <motion.button
+          type="button"
           whileTap={{ scale: 0.97 }}
           onClick={step === TOTAL_STEPS ? handleSubmit : goNext}
           disabled={!isStepValid() || loading}

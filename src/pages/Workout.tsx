@@ -7,18 +7,17 @@ import { supabase } from "@/integrations/supabase/client";
 import { useNavigate } from "react-router-dom";
 import WorkoutPlayer from "@/components/WorkoutPlayer";
 import PremiumWorkoutPage from "@/components/PremiumWorkoutPage";
-import exercisesData from "@/data/exercises.json";
 import { useToast } from "@/hooks/use-toast";
-import { getTodayHomeExercises, getTodayGymExercises } from "@/data/rotatingContent";
-import { goalPriority } from "@/data/exerciseAssets";
+import { buildSession, type WorkoutSession } from "@/data/workoutPrograms";
+import type { Goal } from "@/data/workoutLibrary";
 
 const Workout = () => {
   const navigate = useNavigate();
   const { toast } = useToast();
   const [activeSession, setActiveSession] = useState<{
     isOpen: boolean;
-    exercises: any[];
-  }>({ isOpen: false, exercises: [] });
+    session: WorkoutSession | null;
+  }>({ isOpen: false, session: null });
 
   const [hasAccess, setHasAccess] = useState<boolean | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -78,50 +77,22 @@ const Workout = () => {
     }
   };
 
-  const workouts = {
-    home: getTodayHomeExercises(),
-    gym: getTodayGymExercises()
-  };
-
+  // O objetivo do perfil escolhe a pool, a prescrição e o tempo de descanso.
+  // Todas as sessões vêm da biblioteca fechada, por isso têm vídeo garantido.
   const startRealisticWorkout = (type: "home" | "gym" | "kegel") => {
     if (type === "kegel") {
       navigate("/kegel");
       return;
     }
-    // Ordena exercícios consoante o objetivo do utilizador.
-    const ordered = [...workouts[type]].sort(
-      (a, b) => goalPriority(b.name, userGoal) - goalPriority(a.name, userGoal),
-    );
-    const selectedExercises = ordered.map(ex => {
-      const realisticEx = exercisesData.find(re => 
-        re.name_ptAO.toLowerCase().includes(ex.name.toLowerCase()) || 
-        ex.name.toLowerCase().includes(re.name_ptAO.toLowerCase())
-      );
-      
-      if (realisticEx) return realisticEx;
-      
-      return {
-        id: ex.name.toLowerCase().replace(/\s+/g, '-'),
-        name_ptAO: ex.name,
-        category: type,
-        difficulty: "Normal",
-        targetMuscles: [ex.muscleGroup],
-        animationUrl: "",
-        instructions_ptAO: ex.description,
-        tips_ptAO: "Mantém a postura correta.",
-        duration: 45,
-        coach_cues: ["Força!", "Respira bem", "Estás a fazer bem!"]
-      };
-    });
 
-    setActiveSession({
-      isOpen: true,
-      exercises: selectedExercises,
-    });
+    const goal: Goal = userGoal || "maintain";
+    const session = buildSession(goal, type, new Date().getDay());
+
+    setActiveSession({ isOpen: true, session });
   };
 
   const handleWorkoutComplete = (stats: { totalTime: number; exercisesCompleted: number }) => {
-    setActiveSession({ ...activeSession, isOpen: false });
+    setActiveSession({ isOpen: false, session: null });
     toast({
       title: "Treino Concluído! 🏆",
       description: `Parabéns! Completaste ${stats.exercisesCompleted} exercícios em ${Math.floor(stats.totalTime / 60)}m ${stats.totalTime % 60}s.`,
@@ -154,13 +125,14 @@ const Workout = () => {
   }
 
   if (activeSession.isOpen) {
-    return (
-      <WorkoutPlayer 
-        exercises={activeSession.exercises}
-        onClose={() => setActiveSession({ ...activeSession, isOpen: false })}
+    return activeSession.session ? (
+      <WorkoutPlayer
+        session={activeSession.session}
+        exercises={activeSession.session.exercises}
+        onClose={() => setActiveSession({ isOpen: false, session: null })}
         onComplete={handleWorkoutComplete}
       />
-    );
+    ) : null;
   }
 
   return (

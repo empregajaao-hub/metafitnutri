@@ -14,3 +14,7 @@ build
 .cache
 coverage
 .nyc_output
+.env
+.env.*
+!.env.example
+dev-dist

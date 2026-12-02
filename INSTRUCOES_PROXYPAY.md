@@ -1,35 +1,46 @@
-# Configuração da Integração ProxyPay (Multicaixa Express)
+# Integração ProxyPay (Multicaixa Express)
 
-Esta integração permite que os utilizadores paguem as suas subscrições diretamente através da App Multicaixa Express.
+## 1. Segredos no Supabase
 
-## 1. Configuração no Supabase
+Configure os segredos nas **Edge Functions**, nunca no frontend nem no Git:
 
-Para que a integração funcione, deves configurar as seguintes variáveis de ambiente (Secrets) no teu painel do Supabase:
+- `PROXYPAY_API_TOKEN`: token de API fornecido pelo ProxyPay;
+- `PROXYPAY_POS_ID`: POS ID fornecido pelo ProxyPay.
 
-1.  Acede a **Project Settings** > **Edge Functions**.
-2.  Adiciona as seguintes variáveis:
-    *   `PROXYPAY_API_TOKEN`: O teu token de API fornecido pelo ProxyPay.
-    *   `PROXYPAY_POS_ID`: O teu POS ID fornecido pelo ProxyPay.
+A migration `20261201000000_phase0_security.sql` também precisa ser aplicada. Ela cria a função transacional `activate_proxypay_payment`, disponível apenas para `service_role`.
 
-## 2. Configuração do Webhook no ProxyPay
+## 2. Webhook
 
-Para que o sistema saiba quando um pagamento foi concluído, deves configurar o URL do Webhook no painel do ProxyPay:
+Use a URL:
 
-1.  Acede ao painel do ProxyPay.
-2.  Configura o URL de Webhook para:
-    `https://[TEU-PROJECT-ID].supabase.co/functions/v1/proxypay-webhook`
-3.  Certifica-te de que o Webhook está configurado para enviar eventos de transações concluídas.
+`https://[PROJECT-ID].supabase.co/functions/v1/proxypay-webhook`
 
-## 3. Como Funciona o Fluxo
+`supabase/config.toml` declara esse webhook com `verify_jwt = false`, pois o ProxyPay não envia uma sessão do usuário.
 
-1.  **Pedido:** O utilizador insere o número de telemóvel na página de subscrição.
-2.  **Transação:** A Edge Function `create-proxypay-transaction` é chamada e cria um pedido no ProxyPay.
-3.  **Confirmação:** O utilizador recebe uma notificação na App Multicaixa Express e autoriza o pagamento.
-4.  **Atualização:** O ProxyPay envia um sinal para a Edge Function `proxypay-webhook`, que automaticamente:
-    *   Marca o pagamento como aprovado na tabela `Pagamentos`.
-    *   Ativa a subscrição do utilizador na tabela `user_subscriptions`.
+**A ausência de JWT não significa confiar no payload:** antes de ativar um plano, a função consulta a transação pelo ID na API oficial do ProxyPay e valida:
 
-## 4. Notas de Segurança
+- estado concluído;
+- usuário, plano e meses;
+- valor igual ao pagamento pendente;
+- pagamento ainda não processado.
 
-*   As chaves de API nunca devem ser colocadas diretamente no código do frontend.
-*   O sistema utiliza o `user_id` nos campos personalizados (`custom_fields`) da transação para garantir que o pagamento é atribuído ao utilizador correto.
+## 3. Fluxo protegido
+
+1. O frontend envia apenas telefone, plano e meses.
+2. O backend autentica o usuário e calcula o valor no catálogo server-side.
+3. O backend cria o pagamento pendente e usa seu UUID como `Idempotency-Key` do ProxyPay.
+4. O ID retornado pelo provedor é gravado no pagamento correspondente.
+5. No callback, o backend busca a transação novamente no ProxyPay.
+6. Pagamento e assinatura são atualizados em uma única transação SQL.
+
+## 4. Preços atuais
+
+- `essential`: 2.500 Kz/mês;
+- `evolution`: 5.000 Kz/mês;
+- `personal_trainer`: 15.000 Kz/mês.
+
+Duração aceita: inteiros de 1 a 12 meses. O valor não é mais aceito do navegador.
+
+## 5. Antes de produção
+
+Testar em sandbox: pagamento concluído, pendente, expirado, callback duplicado, ID inexistente, valor divergente e falha da consulta ao provedor. Não testar contra contas reais sem um plano de rollback e reconciliação.

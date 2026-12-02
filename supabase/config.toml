@@ -7,7 +7,7 @@ verify_jwt = true
 verify_jwt = true
 
 [functions.ai-assistant]
-verify_jwt = false
+verify_jwt = true
 
 [functions.send-scheduled-notifications]
 verify_jwt = false
@@ -35,3 +35,21 @@ verify_jwt = true
 
 [functions.kursinha-webhook]
 verify_jwt = false
+
+[functions.create-proxypay-transaction]
+verify_jwt = true
+
+[functions.proxypay-webhook]
+verify_jwt = false
+
+[functions.biller-gateway]
+verify_jwt = false
+
+[functions.affiliate-track-click]
+verify_jwt = false
+
+[functions.analyze-body-fat]
+verify_jwt = true
+
+[functions.estimate-height]
+verify_jwt = true
