@@ -247,6 +247,7 @@ const Subscription = () => {
       checkoutUrl.searchParams.set("plan", plan.id);
       checkoutUrl.searchParams.set("plano", plan.id);
       checkoutUrl.searchParams.set("amount", String(amount));
+      checkoutUrl.searchParams.set("months", String(months));
       checkoutUrl.searchParams.set("webhook_url", `${window.location.origin}/api/webhooks/kursinha`);
       checkoutUrl.searchParams.set("success_url", `${window.location.origin}/subscription?payment=success`);
       checkoutUrl.searchParams.set("cancel_url", `${window.location.origin}/subscription?payment=cancelled`);

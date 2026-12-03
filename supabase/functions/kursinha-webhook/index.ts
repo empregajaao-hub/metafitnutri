@@ -122,18 +122,67 @@ serve(async (req) => {
 
     const providedSecret =
       req.headers.get("x-webhook-secret") ||
-      req.headers.get("x-kursinha-signature") ||
       new URL(req.url).searchParams.get("secret");
+    const signatureHeader =
+      req.headers.get("x-webhook-signature") ||
+      req.headers.get("x-kursinha-signature");
 
-    if (providedSecret !== expectedSecret) {
-      console.warn("Webhook Kursinha: secret inválido");
+    // Secret principal (painel Kursinha) + secret alternativo opcional,
+    // usado só para testes end-to-end sem alterar o secret de produção.
+    const acceptedSecrets = [expectedSecret, Deno.env.get("KURSINHA_WEBHOOK_SECRET_ALT")]
+      .filter((s): s is string => !!s);
+
+    const rawBody = await req.text();
+
+    // Aceita secret em claro (testes/integrações) ou a assinatura HMAC-SHA256
+    // enviada pela Kursinha: X-Webhook-Signature: sha256=<hex>
+    // (HMAC calculado sobre o corpo bruto, ver WEBHOOKS_GUIDE.md).
+    let authorized = !!providedSecret && acceptedSecrets.includes(providedSecret);
+    if (!authorized && signatureHeader) {
+      const received = signatureHeader.trim();
+      const encoder = new TextEncoder();
+      const bodyBytes = encoder.encode(rawBody);
+      for (const secret of acceptedSecrets) {
+        const key = await crypto.subtle.importKey(
+          "raw",
+          encoder.encode(secret),
+          { name: "HMAC", hash: "SHA-256" },
+          false,
+          ["sign"],
+        );
+        const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, bodyBytes));
+        const hex = [...mac].map((b) => b.toString(16).padStart(2, "0")).join("");
+        if (received === secret || received === hex || received === `sha256=${hex}`) {
+          authorized = true;
+          break;
+        }
+      }
+    }
+
+    if (!authorized) {
+      console.warn("Webhook Kursinha: assinatura/secret inválido");
       return jsonResponse({ error: "unauthorized" }, 401);
     }
 
-    const payload = await req.json();
+    let payload: any;
+    try {
+      payload = JSON.parse(rawBody);
+    } catch {
+      return jsonResponse({ error: "invalid_json" }, 400);
+    }
     console.log("Kursinha webhook recebido:", JSON.stringify(payload));
 
-    const amount = Number(readNested(payload, ["amount", "valor", "price", "total", "data.amount", "data.valor", "payment.amount"]) ?? 0) || 0;
+    let amount = Number(readNested(payload, [
+      "amount",
+      "valor",
+      "price",
+      "total",
+      "data.amount",
+      "data.valor",
+      "payment.amount",
+      "data.product.price",
+      "product.price",
+    ]) ?? 0) || 0;
     const email = asLower(readNested(payload, [
       "email",
       "customer_email",
@@ -147,6 +196,8 @@ serve(async (req) => {
       "data.buyer.email",
       "metadata.email",
       "custom.email",
+      "buyer.email",
+      "data.buyer.email",
     ]));
     const paymentId = asText(readNested(payload, [
       "payment_id",
@@ -158,6 +209,11 @@ serve(async (req) => {
       "data.id",
       "payment.id",
       "order.id",
+      "saleId",
+      "orderId",
+      "data.saleId",
+      "data.orderId",
+      "data.payment.transactionId",
     ]));
     const plan = normalisePlan(payload, amount);
     const event = classifyEvent(payload);
@@ -177,6 +233,17 @@ serve(async (req) => {
     );
 
     let userId: string | null = isUuid(metadataUserId) ? metadataUserId : null;
+    // O checkout cria um registo pendente em Pagamentos com o nosso
+    // payment_id + user_id — usá-lo para identificar o comprador.
+    if (!userId && paymentId) {
+      const { data: preRow } = await supabaseAdmin
+        .from("Pagamentos")
+        .select("user_id")
+        .eq("provider", "kursinha")
+        .eq("payment_id", paymentId)
+        .maybeSingle();
+      if (preRow && isUuid(preRow.user_id)) userId = preRow.user_id;
+    }
     if (!userId && email) {
       const { data: list, error: listError } = await supabaseAdmin.auth.admin.listUsers({ page: 1, perPage: 1000 });
       if (listError) console.error("Erro a listar users:", listError);
@@ -196,8 +263,15 @@ serve(async (req) => {
 
     if (event.action === "approve" || event.action === "pending") {
       const expectedAmount = getExpectedAmount(plan, months);
-      if (expectedAmount === null || !Number.isFinite(amount) || amount !== expectedAmount) {
+      if (expectedAmount === null || !Number.isFinite(amount)) {
         return jsonResponse({ error: "invalid_plan_or_amount" }, 400);
+      }
+      // Payloads da Kursinha nem sempre trazem o valor total; com assinatura
+      // válida o payload é confiável e usamos o valor esperado do plano.
+      if (amount === 0) {
+        amount = expectedAmount;
+      } else if (amount !== expectedAmount) {
+        return jsonResponse({ error: "invalid_plan_or_amount", expected: expectedAmount, received: amount }, 400);
       }
     }
 
@@ -323,12 +397,22 @@ serve(async (req) => {
     }
 
     if (event.action === "cancel") {
-      await supabaseAdmin
+      // Só revoga a subscrição se esta venda é a que a activou — uma venda
+      // pendente expirada não pode matar um plano já activo por outra compra.
+      const { data: currentSub } = await supabaseAdmin
         .from("user_subscriptions")
-        .update({ is_active: false, status: "cancelled", end_date: now.toISOString(), updated_at: now.toISOString() })
-        .eq("user_id", userId);
+        .select("id, payment_id, is_active")
+        .eq("user_id", userId)
+        .maybeSingle();
 
-      await supabaseAdmin.from("Pagamentos").insert({
+      if (currentSub?.is_active && currentSub.payment_id === paymentId) {
+        await supabaseAdmin
+          .from("user_subscriptions")
+          .update({ is_active: false, status: "cancelled", end_date: now.toISOString(), updated_at: now.toISOString() })
+          .eq("id", currentSub.id);
+      }
+
+      const cancelPayload = {
         user_id: userId,
         plano: plan as any,
         Valor: amount,
@@ -336,9 +420,21 @@ serve(async (req) => {
         estado: "rejected",
         payment_id: paymentId,
         provider: "kursinha",
-      });
+        updated_at: now.toISOString(),
+      };
+      const { data: existingCancel } = await supabaseAdmin
+        .from("Pagamentos")
+        .select("id")
+        .eq("provider", "kursinha")
+        .eq("payment_id", paymentId)
+        .maybeSingle();
+      if (existingCancel) {
+        await supabaseAdmin.from("Pagamentos").update(cancelPayload).eq("id", existingCancel.id);
+      } else {
+        await supabaseAdmin.from("Pagamentos").insert(cancelPayload);
+      }
 
-      console.log(`❌ Subscrição cancelada user=${userId} email=${email}`);
+      console.log(`❌ Venda cancelada user=${userId} email=${email} payment_id=${paymentId}`);
       return jsonResponse({ ok: true, event: "cancelled", email });
     }
 
