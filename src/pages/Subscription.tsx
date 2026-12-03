@@ -4,6 +4,7 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { TRIAL_DAYS } from "@/lib/trial";
 import { supabase } from "@/integrations/supabase/client";
 import { useNavigate } from "react-router-dom";
 import { useToast } from "@/hooks/use-toast";
@@ -201,7 +202,7 @@ const Subscription = () => {
         const trialStart = new Date(subscription.trial_start_date || subscription.created_at);
         const now = new Date();
         const daysPassed = Math.floor((now.getTime() - trialStart.getTime()) / (1000 * 60 * 60 * 24));
-        const remainingDays = Math.max(0, 7 - daysPassed);
+        const remainingDays = Math.max(0, TRIAL_DAYS - daysPassed);
         
         setTrialDays(remainingDays);
         setIsTrialExpired(remainingDays <= 0 && subscription.plan === "free");

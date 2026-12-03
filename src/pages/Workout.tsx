@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import SubscriptionWall from "@/components/SubscriptionWall";
+import { TRIAL_DAYS } from "@/lib/trial";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft } from "lucide-react";
 import MobileBottomNav from "@/components/MobileBottomNav";
@@ -66,7 +67,7 @@ const Workout = () => {
       const trialStart = new Date(subscription.trial_start_date || subscription.created_at);
       const now = new Date();
       const daysPassed = Math.floor((now.getTime() - trialStart.getTime()) / (1000 * 60 * 60 * 24));
-      const inTrial = daysPassed < 7;
+      const inTrial = daysPassed < TRIAL_DAYS;
 
       setHasAccess(inTrial);
       setIsLoading(false);

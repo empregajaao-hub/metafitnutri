@@ -2,6 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import webpush from "https://esm.sh/web-push@3.6.7?target=deno";
 import { hasWebhookSecret } from "../_shared/webhook.ts";
+import { TRIAL_DAYS } from "../_shared/trial.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -15,6 +16,7 @@ interface NotificationSchedule {
 }
 
 // Trial day notifications to encourage engagement and conversion
+// (um por dia do período de teste — ver TRIAL_DAYS em _shared/trial.ts)
 const trialDayNotifications: Record<number, { title: string; body: string }> = {
   1: {
     title: "✨ Bem-vindo ao MetaFit Nutri!",
@@ -22,27 +24,11 @@ const trialDayNotifications: Record<number, { title: string; body: string }> = {
   },
   2: {
     title: "💪 Resultados Reais te Esperam",
-    body: "Sabia que quem segue o plano nos primeiros 2 dias tem 3x mais chances de sucesso? Vamos treinar hoje?",
+    body: "Sabia que quem segue o plano nos primeiros dias tem 3x mais chances de sucesso? Vamos treinar hoje?",
   },
   3: {
-    title: "🥗 Dieta sem Sofrimento",
-    body: "Já viu as receitas deliciosas que preparamos para você? Comer bem nunca foi tão fácil. Confira no app!",
-  },
-  4: {
-    title: "🔥 Queime Gordura com Inteligência",
-    body: "Nossa IA analisou seu perfil e tem dicas exclusivas para acelerar seu metabolismo. Não perca!",
-  },
-  5: {
-    title: "⭐ Oferta Especial de Ativação",
-    body: "Gostando da experiência? Assine o plano Premium hoje e ganhe um bônus exclusivo no seu acompanhamento! 🎁",
-  },
-  6: {
-    title: "⏳ Seu Acesso está Expirando",
-    body: "Faltam apenas 24h para o fim do seu teste. Garanta sua vaga no time Premium e não pare sua evolução!",
-  },
-  7: {
     title: "🚀 ÚLTIMA CHANCE: Ative seu Plano",
-    body: "Seu período de teste termina hoje! Não perca seu progresso. Assine agora e continue transformando sua vida. 💪",
+    body: "O seu período de teste termina hoje! Não perca o seu progresso. Assine agora e continue a transformar a sua vida. 💪",
   },
 };
 
@@ -212,11 +198,11 @@ serve(async (req) => {
           const msPerDay = 1000 * 60 * 60 * 24;
           const daysSinceStart = Math.floor((now.getTime() - trialStart.getTime()) / msPerDay) + 1;
 
-          // Only send for days 1-7
-          if (daysSinceStart >= 1 && daysSinceStart <= 7) {
+          // Only send during the trial window (TRIAL_DAYS dias)
+          if (daysSinceStart >= 1 && daysSinceStart <= TRIAL_DAYS) {
             const notification = trialDayNotifications[daysSinceStart];
             if (notification) {
-              const url = daysSinceStart >= 5 ? "/subscription" : "/";
+              const url = daysSinceStart >= 2 ? "/subscription" : "/";
               await sendWebPushNotification(supabase, t.user_id, notification.title, notification.body, url);
               notificationsSent++;
               console.log(`Trial day ${daysSinceStart} notification sent to user ${t.user_id}`);

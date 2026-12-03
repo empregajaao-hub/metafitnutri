@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { TRIAL_DAYS } from "@/lib/trial";
 
 export const useSubscriptionGuard = () => {
   const [isExpired, setIsExpired] = useState(false);
@@ -56,10 +57,10 @@ export const useSubscriptionGuard = () => {
 
       setSubscription(sub);
       
-      // Lógica de Trial (7 dias)
+      // Lógica de Trial (TRIAL_DAYS dias)
       const trialStart = new Date(sub.trial_start_date || sub.created_at || now.toISOString());
       const trialEnd = new Date(trialStart);
-      trialEnd.setDate(trialEnd.getDate() + 7);
+      trialEnd.setDate(trialEnd.getDate() + TRIAL_DAYS);
       const isTrialActive = now <= trialEnd;
 
       // Lógica de Plano Pago

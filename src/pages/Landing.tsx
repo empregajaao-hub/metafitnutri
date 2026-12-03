@@ -492,11 +492,11 @@ const Landing = () => {
             </div>
             
             <h2 className="text-4xl md:text-5xl font-black mb-6 text-black">
-              7 Dias de Teste <span className="text-primary">100% Grátis</span>
+              3 Dias de Teste <span className="text-primary">100% Grátis</span>
             </h2>
             
             <p className="text-lg text-gray-700 mb-8 leading-relaxed">
-              Comece agora sem necessidade de cartão de crédito. Acesso completo a todas as funcionalidades durante 7 dias. Cancele a qualquer momento, sem compromissos.
+              Comece agora sem necessidade de cartão de crédito. Acesso completo a todas as funcionalidades durante 3 dias. Cancele a qualquer momento, sem compromissos.
             </p>
 
             <div className="grid md:grid-cols-3 gap-6 mb-12">
@@ -591,7 +591,7 @@ const Landing = () => {
                       <span className="text-4xl font-black text-primary">{plan.price.toLocaleString()}</span>
                       <span className="text-gray-600"> Kz/mês</span>
                     </div>
-                    <p className="text-xs text-gray-500">Após 7 dias de teste grátis</p>
+                    <p className="text-xs text-gray-500">Após 3 dias de teste grátis</p>
                   </div>
 
                   <ul className="space-y-3 mb-8">
@@ -621,7 +621,7 @@ const Landing = () => {
 
           <div className="max-w-4xl mx-auto bg-blue-50 border border-blue-200 rounded-lg p-6 text-center">
             <p className="text-gray-700">
-              <strong>💡 Dica:</strong> Todos os planos incluem 7 dias de teste grátis. Sem cartão de crédito necessário. Cancele a qualquer momento.
+              <strong>💡 Dica:</strong> Todos os planos incluem 3 dias de teste grátis. Sem cartão de crédito necessário. Cancele a qualquer momento.
             </p>
           </div>
         </div>

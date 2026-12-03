@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { getAuthenticatedUser } from "../_shared/auth.ts";
+import { TRIAL_DAYS } from "../_shared/trial.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -42,7 +43,7 @@ serve(async (req) => {
 
     const now = new Date();
     const trialEnd = subscription?.trial_start_date
-      ? new Date(new Date(subscription.trial_start_date).getTime() + 7 * 24 * 60 * 60 * 1000)
+      ? new Date(new Date(subscription.trial_start_date).getTime() + TRIAL_DAYS * 24 * 60 * 60 * 1000)
       : null;
     const isTrialActive = trialEnd && now < trialEnd;
     const isPaidActive = subscription?.is_active && subscription?.plan !== 'free' && subscription?.end_date &&

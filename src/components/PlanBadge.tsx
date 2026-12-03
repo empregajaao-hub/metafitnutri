@@ -3,6 +3,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { supabase } from "@/integrations/supabase/client";
+import { TRIAL_DAYS } from "@/lib/trial";
 import { useNavigate } from "react-router-dom";
 import { 
   Clock, 
@@ -67,7 +68,7 @@ export const PlanBadge = ({ showButton = true, compact = false, showDetails = tr
           const trialStart = new Date(subscription.trial_start_date || subscription.created_at);
           const now = new Date();
           const daysPassed = Math.floor((now.getTime() - trialStart.getTime()) / (1000 * 60 * 60 * 24));
-          const remainingDays = Math.max(0, 7 - daysPassed);
+          const remainingDays = Math.max(0, TRIAL_DAYS - daysPassed);
           setTrialDays(remainingDays);
         } else {
           setTrialDays(null);
