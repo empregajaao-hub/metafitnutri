@@ -93,11 +93,34 @@ const Workout = () => {
   };
 
   const handleWorkoutComplete = (stats: { totalTime: number; exercisesCompleted: number }) => {
+    const finishedSession = activeSession.session;
     setActiveSession({ isOpen: false, session: null });
     toast({
       title: "Treino Concluído! 🏆",
       description: `Parabéns! Completaste ${stats.exercisesCompleted} exercícios em ${Math.floor(stats.totalTime / 60)}m ${stats.totalTime % 60}s.`,
     });
+
+    // Regista o treino concluído para estatísticas/streak (falha silenciosa)
+    void (async () => {
+      try {
+        if (!finishedSession) return;
+        const { data: { user } } = await supabase.auth.getUser();
+        if (!user) return;
+        const minutes = Math.max(1, Math.round(stats.totalTime / 60));
+        const caloriesPerMinute = finishedSession.goal === "lose" ? 8 : finishedSession.goal === "gain" ? 6 : 7;
+        const { error } = await supabase.from("workout_history").insert({
+          user_id: user.id,
+          workout_type: finishedSession.context,
+          workout_name: finishedSession.title,
+          calories_burned: minutes * caloriesPerMinute,
+          duration_seconds: stats.totalTime,
+          exercises_completed: stats.exercisesCompleted,
+        });
+        if (error) console.warn("workout_history insert failed:", error.message);
+      } catch (e) {
+        console.warn("workout_history insert failed:", e);
+      }
+    })();
   };
 
   if (isLoading) {
